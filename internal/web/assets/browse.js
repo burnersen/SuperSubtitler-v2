@@ -19,6 +19,7 @@ const Browse = (() => {
   // { dir, paths, results }, chosen at once.
   function open(info, pre) {
     const chosen = new Map(); // path -> name
+    const dirs = new Set(); // the chosen paths that are folders (every video in them)
     if (pre) pre.paths.forEach((p) => chosen.set(p, p.split(/[\\/]/).pop()));
     const listBox = h("div", { class: "files" });
     const pathInput = h("input", { type: "text", "aria-label": T("Folder"), spellcheck: "false" });
@@ -65,7 +66,8 @@ const Browse = (() => {
     const summaryLine = h("p", { class: "summary" });
     const start = h("button", { type: "button", class: "primary", text: T("Start") });
     function chosenOne() {
-      return chosen.size === 1 && ![...chosen.keys()][0].endsWith("/") && current && current.files.some((f) => chosen.has(f.path)) ? [...chosen.keys()][0] : "";
+      const p = chosen.size === 1 ? [...chosen.keys()][0] : "";
+      return p && !dirs.has(p) && !p.endsWith("/") ? p : "";
     }
 
     // A recording (sound only) gets no video: format and kept tracks are hidden.
@@ -76,6 +78,7 @@ const Browse = (() => {
     let shown = "";
     function showCount() {
       count.textContent = chosen.size === 0 ? T("Nothing chosen yet") : T("{n} chosen", { n: chosen.size });
+      paintChosen();
       start.disabled = chosen.size === 0;
       const one = chosenOne();
       const many = chosen.size > 1 || (chosen.size === 1 && !one);
@@ -151,7 +154,7 @@ const Browse = (() => {
         e.done ? h("span", { class: "badge ok", text: T("has subtitles") }) : null,
         isDir ? null : h("span", { class: "size", text: UI.size(e.size || 0) }));
       const toggle = () => {
-        if (chosen.has(e.path)) chosen.delete(e.path); else chosen.set(e.path, e.name);
+        if (chosen.has(e.path)) { chosen.delete(e.path); dirs.delete(e.path); } else { chosen.set(e.path, e.name); if (isDir) dirs.add(e.path); }
         box.checked = chosen.has(e.path);
         row.classList.toggle("on", box.checked);
         showCount();
@@ -202,16 +205,17 @@ const Browse = (() => {
       if (!r.paths.length) return;
       if (folder) {
         chosen.set(r.paths[0], r.paths[0]);
+        dirs.add(r.paths[0]);
         toast(T("Every video in this folder and the folders inside it is taken."));
       } else r.paths.forEach((p) => chosen.set(p, p.split(/[\\/]/).pop()));
-      listArea.hidden = false; // shows what was chosen, ticked
-      showList.hidden = true;
+      // The file window starts where the last files were next time.
       await go(folder ? r.paths[0] : folderOf(r.paths[0]));
     }
     const wholeFolder = h("button", { type: "button", class: "link", text: T("Choose this whole folder") });
     wholeFolder.addEventListener("click", () => {
       if (!current) return;
       chosen.set(current.path, current.path);
+      dirs.add(current.path);
       toast(T("Every video in this folder and the folders inside it is taken."));
       showCount();
     });
@@ -224,15 +228,33 @@ const Browse = (() => {
 
     // With a file window the list of the page is folded away: one way to
     // choose, not two. It opens to show what was chosen, or on request.
-    const listArea = h("div", { class: "list-area", hidden: !!info.picker && !pre },
+    const listArea = h("div", { class: "list-area", hidden: !!info.picker },
       crumbs,
       h("div", { class: "pathbar" }, pathInput, h("button", { type: "button", class: "ghost", text: T("Open"), onclick: () => go(pathInput.value.trim()) })),
       listBox,
       h("div", { class: "choose-line" }, count, h("span", {}, allFiles, " · ", wholeFolder)));
     const showList = h("button", { type: "button", class: "link", text: T("Look through the folders here instead"), hidden: !listArea.hidden,
-      onclick: () => { listArea.hidden = false; showList.hidden = true; } });
+      onclick: () => { listArea.hidden = false; showList.hidden = true; showCount(); if (current) go(current.path); } });
+    // What was chosen in the file window (or dragged in), as a plain list:
+    // one by one out again, or all.
+    const chosenList = h("div", { class: "files chosen-list" });
+    const clearAll = h("button", { type: "button", class: "link", text: T("Clear the list"), onclick: () => { chosen.clear(); dirs.clear(); showCount(); } });
+    const chosenArea = h("div", { class: "list-area", hidden: true }, chosenList, h("div", { class: "choose-line" }, h("span", { class: "muted", text: "" }), clearAll));
+    function paintChosen() {
+      chosenArea.hidden = !listArea.hidden || chosen.size === 0;
+      chosenArea.querySelector(".choose-line .muted").textContent = count.textContent;
+      pickFiles.textContent = T(chosen.size ? "Add more files …" : "Choose files …");
+      chosenList.replaceChildren(...[...chosen.entries()].map(([p, name]) => {
+        const dir = dirs.has(p);
+        const out = h("button", { type: "button", class: "tag-x", "aria-label": T("Remove"), title: T("Remove"), text: "×",
+          onclick: () => { chosen.delete(p); dirs.delete(p); showCount(); } });
+        return h("div", { class: "entry" }, icon(dir ? "folder" : "film"), h("span", { class: "name", text: dir ? p : name }),
+          h("span", { class: "size", text: dir ? T("every video in it") : folderOf(p) }), out);
+      }));
+    }
+    const pickFiles = h("button", { type: "button", class: "primary", text: T("Choose files …"), onclick: () => pickSys(false) });
     const pickBar = h("div", { class: "row pickbar", hidden: !info.picker },
-      h("button", { type: "button", class: "primary", text: T("Choose files …"), onclick: () => pickSys(false) }),
+      pickFiles,
       h("button", { type: "button", class: "ghost", text: T("Choose a folder …"), onclick: () => pickSys(true) }),
       h("span", { class: "hint", text: T("or drag videos and recordings onto this page") }), showList);
 
@@ -303,6 +325,7 @@ const Browse = (() => {
       h("h2", { text: T("Add videos") }),
       pre ? h("p", { class: "note", text: T("Dragged in: the results go to {dir}", { dir: pre.results }) }) : null,
       pickBar,
+      chosenArea,
       listArea,
       errBox,
       h("div", { class: "options" },
@@ -324,7 +347,7 @@ const Browse = (() => {
       h("div", { class: "dialog-buttons" }, h("button", { type: "button", class: "ghost", text: T("Cancel"), onclick: closeDialog }), start),
     ], { wide: true, onClose: () => { if (looking) looking.abort(); } });
     showCount();
-    go(pre ? pre.dir : lastDir);
+    go(pre && !info.picker ? pre.dir : lastDir);
   }
 
   function langName(info, code) {

@@ -114,7 +114,7 @@ var settings = []setting{
 	{key: "keepSubtitles", label: "Subtitles in the new video", def: "all", group: "output",
 		comment: "Which subtitle tracks the new video gets: all (those of the original and the new ones), new (only the new ones), or languages like de,en (old and new ones of these languages only). Audio tracks always stay as they are.",
 		apply:   func(c *config, v string) (err error) { c.KeepSubtitles, err = parseKeepSubtitles(v); return err }},
-	{key: "translateTo", label: "Also subtitles in", def: "", group: "output",
+	{key: "translateTo", label: "Also subtitles in", def: "en", group: "output",
 		comment: "Also subtitles in these languages, translated from what is spoken (like de, or de,fr). Empty: only the spoken language. A language that is spoken in the file already is not translated. Needs the translator (MADLAD-400, 1.8 GB, downloaded once); on 4 processor cores it takes about a quarter of the film's length, a graphics card is much faster.",
 		apply:   func(c *config, v string) (err error) { c.TranslateTo, err = parseLanguages(v); return err }},
 	{key: "outputFolder", label: "Folder for the results", def: "", group: "output",
