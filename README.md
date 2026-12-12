@@ -1,5 +1,7 @@
 <div align="center">
 
+**English** · [Deutsch](README.de.md)
+
 # SuperSubtitler-v2
 
 ### Drop a video, get clean subtitles back. On Windows and Linux, at home or on a server.
@@ -41,6 +43,8 @@ The first start downloads the speech engine, FFmpeg and a speech model once (abo
 
 ## 🎬 Use it
 
+<p align="center"><img src="docs/screenshots/add-en.png" alt="Adding videos: folder browser, language, speech model, translation" width="760"></p>
+
 1. Start SuperSubtitler-v2. Its page opens in your browser.
 2. Click **Add videos**, pick videos or whole folders, **Start**.
 3. Done. You get `film.en.srt` (one per language spoken) and `film.subbed.mkv` with the subtitles inside, next to the video.
@@ -67,6 +71,8 @@ The first start downloads the speech engine, FFmpeg and a speech model once (abo
 - **Your files are safe:** the video is never changed; results are written next to it. Nothing is uploaded anywhere, the page runs on this computer only.
 
 ## 🖥️ The page
+
+<p align="center"><img src="docs/screenshots/settings-en.png" alt="Settings of the page" width="760"></p>
 
 Start the program and its page opens in your browser: a queue with the progress of every video, a folder browser of this computer, the choice of audio tracks, every setting with its explanation, in German or English. Everything that runs can be stopped and shows what it does right now: listening to the audio tracks, downloads, videos in the queue. Videos this program made (`name.subbed.mkv`) are shown greyed out with "already has subtitles" and are never worked on again. Under **Appearance** you choose the size of the page, light, dark or black, an accent colour and the corners.
 
@@ -187,13 +193,13 @@ go test ./...
 go build -o SuperSubtitler-v2.exe .
 ```
 
-A local build calls itself version `dev`; releases get their version from the tag. The speech engine (`engine/`, a small driver around [whisper.cpp](https://github.com/ggml-org/whisper.cpp)) is built by the workflow [Engine](.github/workflows/engine.yml) for all four systems.
+A local build calls itself version `dev`; releases get their version from the tag. The speech engine (`engine/`, a small driver around [whisper.cpp](https://github.com/ggml-org/whisper.cpp)) is built by the workflow [Engine](.github/workflows/engine.yml) for all four systems, the translator (`translate/`, on [llama.cpp](https://github.com/ggml-org/llama.cpp)) by [Translator](.github/workflows/translator.yml).
 
 ## 📜 License
 
 GPL-3.0-only, see [LICENSE](LICENSE). Free to use, at home and at work.
 
-It downloads and uses: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT), the Whisper models of OpenAI (MIT) in the ggml format, the [Silero VAD](https://github.com/snakers4/silero-vad) model (MIT) and [FFmpeg](https://ffmpeg.org) (GPL builds by [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and [BtbN](https://github.com/BtbN/FFmpeg-Builds)).
+It downloads and uses: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT), the Whisper models of OpenAI (MIT) in the ggml format, the [Silero VAD](https://github.com/snakers4/silero-vad) model (MIT), for translations [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) with Google's [MADLAD-400](https://huggingface.co/google/madlad400-3b-mt) model (Apache 2.0), and [FFmpeg](https://ffmpeg.org) (GPL builds by [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and [BtbN](https://github.com/BtbN/FFmpeg-Builds)).
 
 ## 💬 Feedback
 
