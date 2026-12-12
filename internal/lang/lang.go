@@ -177,18 +177,19 @@ func Code(s string) string {
 	return l.Code
 }
 
-// TrackTag is the language tag of a new track: MKV takes the engine's code
-// as it is, an MP4 needs three letters (FFmpeg writes a two letter code into
-// an MP4 as "undefined"). "und" for an unknown language.
+// TrackTag is the language tag of a new track, three letters as players
+// expect them: ISO 639-2/T in an MP4 (FFmpeg writes a two letter code into
+// an MP4 as "undefined"), ISO 639-2/B in an MKV (Matroska's language
+// element). "und" for an unknown language.
 func TrackTag(code string, mp4 bool) string {
 	l, ok := Find(code)
 	if !ok {
 		return "und"
 	}
-	if mp4 {
-		return l.ISO3
+	if !mp4 && l.ISO3B != "" {
+		return l.ISO3B
 	}
-	return l.Code
+	return l.ISO3
 }
 
 // Name is the language's name in English, or in German when german is true;

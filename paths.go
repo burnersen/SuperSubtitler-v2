@@ -20,6 +20,21 @@ type appPaths struct {
 	DataDir    string // anything else the program keeps for itself
 }
 
+// RuntimeDir holds engine, FFmpeg, models and the downloads folder.
+func (p appPaths) RuntimeDir() string { return filepath.Join(p.DataDir, "runtime") }
+
+// WorkDir holds temporary files of running jobs; emptied at every start.
+func (p appPaths) WorkDir() string { return filepath.Join(p.DataDir, "work") }
+
+// CleanerFile is the term list of the subtitle cleaner, next to the settings.
+func (p appPaths) CleanerFile() string {
+	return filepath.Join(filepath.Dir(p.ConfigFile), "cleaner.txt")
+}
+
+// ServeFile tells a second start where the running web page is (address
+// with its key); readable only by this user.
+func (p appPaths) ServeFile() string { return filepath.Join(p.DataDir, "serve.txt") }
+
 // homeEnv moves everything below one folder. Tests set it; users may set it
 // too, to keep the program's files on another drive.
 const homeEnv = "SUPERSUBTITLER_V2_HOME"

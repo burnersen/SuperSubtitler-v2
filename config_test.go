@@ -47,12 +47,13 @@ func TestMissingFileIsCreated(t *testing.T) {
 }
 
 func TestInvalidValueWarnsAndUsesDefault(t *testing.T) {
+	useSmallTable(t)
 	path := writeConfig(t, "showSize=maybe\nmaxFileSizeMB=-5\n")
 	res, err := loadConfig(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Config.ShowSize || res.Config.MaxFileSizeMB != 0 {
+	if !res.Config.SilenceFilter || res.Config.Threads != 0 {
 		t.Fatalf("defaults not used: %+v", res.Config)
 	}
 	if len(res.Warnings) != 2 || !strings.Contains(res.Warnings[0], "line 1") {
@@ -65,12 +66,13 @@ func TestInvalidValueWarnsAndUsesDefault(t *testing.T) {
 }
 
 func TestUnknownKeyWarns(t *testing.T) {
+	useSmallTable(t)
 	path := writeConfig(t, "showSize=false\nmaxFileSizeMB=5\ncolour=blue\n")
 	res, err := loadConfig(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Config.ShowSize || res.Config.MaxFileSizeMB != 5 {
+	if res.Config.SilenceFilter || res.Config.Threads != 5 {
 		t.Fatalf("values not read: %+v", res.Config)
 	}
 	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "colour") {
@@ -79,6 +81,7 @@ func TestUnknownKeyWarns(t *testing.T) {
 }
 
 func TestMissingKeysGoToTheirPlaceWithBackup(t *testing.T) {
+	useSmallTable(t)
 	// showSize comes before maxFileSizeMB in the table, so it must land above
 	// the comment of maxFileSizeMB, not at the end. Everything else stays.
 	old := "\ufeff# mine\r\n\r\n# my note on the size\r\nmaxFileSizeMB=5\r\n"
@@ -90,8 +93,8 @@ func TestMissingKeysGoToTheirPlaceWithBackup(t *testing.T) {
 	if len(res.Added) != 1 || res.Added[0] != "showSize" {
 		t.Fatalf("added: %q", res.Added)
 	}
-	if res.Config.MaxFileSizeMB != 5 {
-		t.Fatalf("maxFileSizeMB = %d", res.Config.MaxFileSizeMB)
+	if res.Config.Threads != 5 {
+		t.Fatalf("maxFileSizeMB = %d", res.Config.Threads)
 	}
 	backup, err := os.ReadFile(path + ".bak")
 	if err != nil || string(backup) != old {
@@ -105,8 +108,9 @@ func TestMissingKeysGoToTheirPlaceWithBackup(t *testing.T) {
 }
 
 func TestBOMDoesNotBreakTheFirstKey(t *testing.T) {
+	useSmallTable(t)
 	res, err := loadConfig(writeConfig(t, "\ufeffshowSize=false\nmaxFileSizeMB=0\n"))
-	if err != nil || res.Config.ShowSize || len(res.Warnings) > 0 {
+	if err != nil || res.Config.SilenceFilter || len(res.Warnings) > 0 {
 		t.Fatalf("%+v %v", res, err)
 	}
 }
@@ -152,4 +156,18 @@ func writeConfig(t *testing.T, content string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// useSmallTable swaps the settings for two keys of the template's tests, a
+// switch and a number, so the tests of the INI machinery stay readable.
+func useSmallTable(t *testing.T) {
+	t.Helper()
+	old := settings
+	t.Cleanup(func() { settings = old })
+	settings = []setting{
+		{key: "showSize", def: "true", comment: "Show the file size next to the checksum (true or false).",
+			apply: func(c *config, v string) (err error) { c.SilenceFilter, err = parseBool(v); return err }},
+		{key: "maxFileSizeMB", def: "0", comment: "Skip files larger than this many megabytes (0 to 1000000, 0 = no limit).",
+			apply: func(c *config, v string) (err error) { c.Threads, err = parseIntRange(v, 0, 1_000_000); return err }},
+	}
 }

@@ -33,13 +33,10 @@ func TestVersion(t *testing.T) {
 	}
 }
 
-func TestNoArgumentsIsUsageError(t *testing.T) {
-	code, _, errOut := runTool(t)
-	if code != exitUsage {
-		t.Fatalf("code %d, want %d", code, exitUsage)
-	}
-	if !strings.Contains(errOut, "Usage:") || !strings.Contains(errOut, "Exit codes:") {
-		t.Fatalf("usage not shown: %q", errOut)
+func TestNoArgumentsServesThePage(t *testing.T) {
+	opts, err := parseFlags(nil, &bytes.Buffer{})
+	if err != nil || opts.command != "serve" {
+		t.Fatalf("command %q, err %v", opts.command, err)
 	}
 }
 
@@ -49,45 +46,42 @@ func TestUnknownFlagIsUsageError(t *testing.T) {
 	}
 }
 
-func TestHashesFiles(t *testing.T) {
+func TestNoVideoGivenFails(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "a.txt")
 	if err := os.WriteFile(file, []byte("abc"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	code, out, errOut := runTool(t, file)
-	if code != exitOK {
+	code, out, errOut := runTool(t, "-nowait", file)
+	if code != exitError {
 		t.Fatalf("code %d, stderr %q", code, errOut)
 	}
-	// SHA-256 of "abc"
-	if !strings.Contains(out, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") {
-		t.Fatalf("checksum missing: %q", out)
+	for _, want := range []string{"Not a video or audio file, skipped", "No video or audio file found"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, errOut)
+		}
 	}
 	if !strings.Contains(out, "Settings file created") {
 		t.Fatalf("first run should create the settings file: %q", out)
 	}
 }
 
-// One missing file must not stop the batch, and the batch must fail with a
-// message the user can act on.
-func TestBatchGoesOnAndFailsAtTheEnd(t *testing.T) {
-	dir := t.TempDir()
-	good := filepath.Join(dir, "good.txt")
-	if err := os.WriteFile(good, []byte("x"), 0o644); err != nil {
+// The spellings of the first SuperSubtitler keep working.
+func TestColonFlags(t *testing.T) {
+	opts, err := parseFlags([]string{"-lang:de", "-track:1,3", "-mp4", "-auto", `C:\films\a.mkv`}, &bytes.Buffer{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	missing := filepath.Join(dir, "missing.txt")
+	if opts.lang != "de" || len(opts.tracks) != 2 || opts.tracks[0] != 0 || opts.tracks[1] != 2 || opts.container != "mp4" {
+		t.Fatalf("%+v", opts)
+	}
+	if len(opts.files) != 1 || opts.files[0] != `C:\films\a.mkv` {
+		t.Fatalf("files %q", opts.files)
+	}
+}
 
-	code, out, errOut := runTool(t, missing, good)
-	if code != exitError {
-		t.Fatalf("code %d, want %d", code, exitError)
-	}
-	if !strings.Contains(out, "good.txt") {
-		t.Fatalf("the good file was not processed: %q", out)
-	}
-	for _, want := range []string{"[ERROR] Cannot open", "does not exist", "Check the name", "1 of 2 file(s) failed"} {
-		if !strings.Contains(errOut, want) {
-			t.Errorf("stderr lacks %q:\n%s", want, errOut)
-		}
+func TestBadTrackIsUsageError(t *testing.T) {
+	if _, err := parseFlags([]string{"-track", "0", "a.mkv"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("track 0 accepted")
 	}
 }
 

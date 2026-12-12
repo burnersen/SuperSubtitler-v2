@@ -2,21 +2,31 @@
 // Copyright (C) 2026 burnersen
 // SPDX-License-Identifier: GPL-3.0-only
 
-// SuperSubtitler-v2 prints size and SHA-256 of files. Replace this sentence with one
-// that says what the tool does; the structure stays.
+// SuperSubtitler-v2 makes subtitles for videos: it listens to every audio
+// track, writes down what is said with whisper.cpp (on the processor or a
+// graphics card), and puts the subtitles next to the video and into a copy
+// of it. Started without files it opens its web page (127.0.0.1 only);
+// with files it works on them in the terminal.
 //
 // Where things are (template go-cli of dev-starterkit):
 //
-//	main.go      start, flags, exit codes; the only place that calls os.Exit
-//	work.go      what the tool actually does
+//	main.go      start, flags, commands, exit codes; the only place that calls os.Exit
+//	work.go      the command line run over files
+//	serve.go     the web page: server, API, jobs queue, watched folder
+//	install.go   install and uninstall (start menu entry)
 //	errors.go    UserError: what the user sees, what only goes to the log
 //	output.go    console output: [OK] [INFO] [WARN] [ERROR]
 //	logging.go   log file with rotation
-//	paths.go     where settings and log live
+//	paths.go     where settings, log and downloads live
 //	config.go    settings file (INI): defaults, checks, missing keys
-//	download.go  downloads pinned by size and SHA-256
 //	files.go     atomic writes, backups
 //	console_*.go Windows console: colours, window stays open on double-click
+//	internal/runtime   engine, FFmpeg and models: pinned, mirrored, downloaded
+//	internal/media     FFmpeg: what a file holds, its sound, the new video
+//	internal/engine    ssv2-engine: language and transcription
+//	internal/subtitle  readable subtitles from the engine's words
+//	internal/job       the work for one file
+//	internal/web       the page itself (HTML, CSS, JS)
 package main
 
 import (
@@ -28,6 +38,8 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -55,19 +67,35 @@ const (
 
 func main() {
 	code := run(os.Args[1:], os.Stdout, os.Stderr)
-	// Started by double-click, the console window would close at once and
-	// take every message with it. The wait ends by itself after a minute,
-	// so a scheduled task that starts the program the same way never hangs.
-	if launchedByDoubleClick() {
+	// Started by double-click or drag and drop, the console window would
+	// close at once and take every message with it. The wait ends by itself
+	// after a minute, so a scheduled task that starts the program the same
+	// way never hangs.
+	if launchedByDoubleClick() && !noWait {
 		waitForEnter(os.Stdin, os.Stdout, time.Minute)
 	}
 	os.Exit(code)
 }
 
+// noWait is -nowait: set by run, read by main.
+var noWait bool
+
 type options struct {
+	command     string // "", serve, setup, install, uninstall
 	showVersion bool
 	debug       bool
 	files       []string
+	lang        string
+	translate   bool
+	tracks      []int
+	channel     int
+	model       string
+	container   string
+	srtOnly     bool
+	outDir      string
+	force       bool
+	cpu         bool
+	noBrowser   bool
 }
 
 // run is main without os.Exit: deferred cleanup always runs, and tests can
@@ -114,38 +142,133 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		return finish(out, logger, paths.LogFile, err)
 	}
 	reportConfig(out, logger, paths.ConfigFile, loaded)
+	cfg := withFlags(loaded.Config, opts)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	err = work(ctx, loaded.Config, opts.files, out, logger)
+	switch opts.command {
+	case "install":
+		err = install(out, logger, paths)
+	case "uninstall":
+		err = uninstall(out, logger, paths)
+	case "setup":
+		err = setupRuntime(ctx, cfg, paths, out, logger)
+	case "serve":
+		err = serve(ctx, cfg, paths, out, logger, !opts.noBrowser && cfg.OpenBrowser)
+	default:
+		err = work(ctx, cfg, paths, opts, out, logger)
+	}
 	return finish(out, logger, paths.LogFile, err)
 }
 
+// colonFlags turns SuperSubtitler's "-lang:de" into "-lang=de", so the
+// spellings of the first SuperSubtitler keep working.
+func colonFlags(args []string) []string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		if strings.HasPrefix(a, "-") && !strings.Contains(a, "=") {
+			if k, v, ok := strings.Cut(a, ":"); ok && len(k) > 1 && !strings.ContainsAny(k, `/\`) {
+				a = k + "=" + v
+			}
+		}
+		out[i] = a
+	}
+	return out
+}
+
 func parseFlags(args []string, stderr io.Writer) (options, error) {
-	var opts options
+	opts := options{channel: -1}
+	if len(args) > 0 {
+		switch args[0] {
+		case "serve", "setup", "install", "uninstall":
+			opts.command, args = args[0], args[1:]
+		}
+	}
 	fs := flag.NewFlagSet(appName, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.BoolVar(&opts.showVersion, "version", false, "print the version and exit")
 	fs.BoolVar(&opts.debug, "debug", false, "write more details to the log file")
+	fs.StringVar(&opts.lang, "lang", "", "the spoken language, e.g. -lang de (skips the detection)")
+	fs.BoolVar(&opts.translate, "translate", false, "subtitles in English, whatever the language spoken")
+	trackList := fs.String("track", "", "audio track(s) to subtitle, e.g. -track 2 or -track 1,3 (default: the best of every language)")
+	fs.IntVar(&opts.channel, "channel", -1, "listen only to this physical channel of the track (0 = first)")
+	fs.StringVar(&opts.model, "model", "", "speech model: fast, balanced or best (default from the settings)")
+	mp4 := fs.Bool("mp4", false, "write an MP4 instead of an MKV")
+	mkv := fs.Bool("mkv", false, "write an MKV (overrides container=mp4 of the settings)")
+	fs.BoolVar(&opts.srtOnly, "srtonly", false, "write only the .srt files, no video")
+	fs.StringVar(&opts.outDir, "out", "", "folder for the results (default: next to the video)")
+	fs.BoolVar(&opts.force, "force", false, "do files again that have subtitles already")
+	fs.BoolVar(&opts.cpu, "cpu", false, "use the processor only, no graphics card")
+	fs.BoolVar(&noWait, "nowait", false, "do not wait for Enter at the end (scripts, shortcuts)")
+	fs.BoolVar(&opts.noBrowser, "nobrowser", false, "serve: do not open the browser")
+	auto := fs.Bool("auto", true, "never ask (always on; kept for SuperSubtitler's scripts)")
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "%s %s\n\nUsage:\n  %s [flags] FILE...\n\nFlags:\n", appName, version, appName)
+		fmt.Fprintf(stderr, "%s %s\n\nUsage:\n  %s [flags] FILE|FOLDER...   subtitles for these files\n  %s [serve]                   the web page (127.0.0.1)\n  %s setup                     download engine, FFmpeg and models now\n  %s install | uninstall       start menu entry\n\nFlags:\n",
+			appName, version, appID, appID, appID, appID)
 		fs.PrintDefaults()
 		fmt.Fprint(stderr, "\nExit codes:\n  0 everything done\n  1 something failed (the message says what to do)\n  2 wrong call\n  3 stopped by the user\n")
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(colonFlags(args)); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return opts, err
 		}
 		// The flag package has already printed the problem and the usage.
 		return opts, usageError("")
 	}
+	_ = auto // always on
 	opts.files = fs.Args()
-	if !opts.showVersion && len(opts.files) == 0 {
-		fs.Usage()
-		return opts, usageError("no file given")
+	if *mp4 && *mkv {
+		return opts, usageError("-mp4 and -mkv together: choose one")
+	}
+	if *mp4 {
+		opts.container = "mp4"
+	} else if *mkv {
+		opts.container = "mkv"
+	}
+	if *trackList != "" {
+		for _, p := range strings.Split(*trackList, ",") {
+			n, err := strconv.Atoi(strings.TrimSpace(p))
+			if err != nil || n < 1 {
+				return opts, usageError("-track takes track numbers from 1, e.g. -track 2 or -track 1,3")
+			}
+			opts.tracks = append(opts.tracks, n-1)
+		}
+	}
+	if opts.model != "" && !strings.ContainsAny(opts.model, `/\`) {
+		switch opts.model {
+		case "fast", "balanced", "best":
+		default:
+			return opts, usageError("-model takes fast, balanced or best")
+		}
+	}
+	if opts.command == "" && len(opts.files) == 0 && !opts.showVersion {
+		opts.command = "serve"
+	}
+	if opts.command != "" && len(opts.files) > 0 {
+		return opts, usageError(opts.command + " takes no files")
 	}
 	return opts, nil
+}
+
+// withFlags lays the flags of this run over the settings.
+func withFlags(c config, o options) config {
+	if o.model != "" {
+		c.Model = o.model
+	}
+	if o.container != "" {
+		c.Container = o.container
+	}
+	if o.srtOnly {
+		c.SRTOnly = true
+	}
+	if o.outDir != "" {
+		c.OutputFolder = o.outDir
+	}
+	if o.cpu {
+		c.GPU = false
+	}
+	return c
 }
 
 func reportConfig(out *output, logger *slog.Logger, path string, l configLoad) {
@@ -153,8 +276,13 @@ func reportConfig(out *output, logger *slog.Logger, path string, l configLoad) {
 		out.Info("Settings file created with default values: " + path)
 		logger.Info("config created", "path", path)
 	}
+	switch {
+	case len(l.Added) > 3:
+		out.Info(fmt.Sprintf("%d new settings added to %s (a copy of the old file is next to it, ending in .bak)", len(l.Added), path))
+	case len(l.Added) > 0:
+		out.Info("New setting added to " + path + ": " + strings.Join(l.Added, ", ") + " (a copy of the old file is next to it, ending in .bak)")
+	}
 	for _, key := range l.Added {
-		out.Info("New setting added to " + path + ": " + key + " (a copy of the old file is next to it, ending in .bak)")
 		logger.Info("config key added", "key", key)
 	}
 	for _, w := range l.Warnings {

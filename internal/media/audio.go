@@ -31,10 +31,11 @@ func MonoFilter(s Stream, channel int) string {
 	return "aresample=16000"
 }
 
-// ExtractWAV writes audio track ordinal of path as 16 kHz mono WAV, from
+// ExtractRaw writes audio track ordinal of path as raw 16 kHz mono float32
+// (what ssv2-engine reads), from
 // start for length seconds (length 0: to the end). progress gets the
 // seconds done.
-func ExtractWAV(ctx context.Context, t Tools, path string, s Stream, ordinal, channel int, start, length float64, out string, progress func(sec float64)) error {
+func ExtractRaw(ctx context.Context, t Tools, path string, s Stream, ordinal, channel int, start, length float64, out string, progress func(sec float64)) error {
 	args := []string{"-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-nostats"}
 	if start > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(start, 'f', 3, 64))
@@ -43,7 +44,7 @@ func ExtractWAV(ctx context.Context, t Tools, path string, s Stream, ordinal, ch
 		args = append(args, "-t", strconv.FormatFloat(length, 'f', 3, 64))
 	}
 	args = append(args, "-i", path, "-map", fmt.Sprintf("0:a:%d", ordinal), "-vn", "-sn", "-dn",
-		"-af", MonoFilter(s, channel), "-ac", "1", "-c:a", "pcm_s16le", out)
+		"-af", MonoFilter(s, channel), "-ac", "1", "-c:a", "pcm_f32le", "-f", "f32le", out)
 	pr, pw := io.Pipe()
 	go readProgress(pr, progress)
 	var stderr strings.Builder
