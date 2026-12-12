@@ -27,6 +27,7 @@ type config struct {
 	Container       string // mkv, mp4
 	SRTOnly         bool
 	KeepSubtitles   string // all, new, or language codes "de,en"
+	TranslateTo     string // also subtitles in these languages: "de,fr"; "" none
 	OutputFolder    string
 	WatchFolder     string
 	SilenceFilter   bool
@@ -111,6 +112,9 @@ var settings = []setting{
 	{key: "keepSubtitles", label: "Subtitles in the new video", def: "all", group: "output",
 		comment: "Which subtitle tracks the new video gets: all (those of the original and the new ones), new (only the new ones), or languages like de,en (old and new ones of these languages only). Audio tracks always stay as they are.",
 		apply:   func(c *config, v string) (err error) { c.KeepSubtitles, err = parseKeepSubtitles(v); return err }},
+	{key: "translateTo", label: "Also subtitles in", def: "", group: "output",
+		comment: "Also subtitles in these languages, translated from what is spoken (like de, or de,fr). Empty: only the spoken language. A language that is spoken in the file already is not translated. Needs the translator (MADLAD-400, 1.9 GB, downloaded once); on the processor alone it takes some minutes per hour of film.",
+		apply:   func(c *config, v string) (err error) { c.TranslateTo, err = parseLanguages(v); return err }},
 	{key: "outputFolder", label: "Folder for the results", def: "", group: "output",
 		comment: "Folder for the results. Empty: next to the video.",
 		apply:   func(c *config, v string) error { c.OutputFolder = v; return nil }},
@@ -397,6 +401,22 @@ func parseKeepSubtitles(v string) (string, error) {
 	return strings.Join(codes, ","), nil
 }
 
+// parseLanguages checks a list of languages like "de, fr" and gives the
+// codes, "de,fr"; "" for none.
+func parseLanguages(v string) (string, error) {
+	var codes []string
+	for _, part := range strings.FieldsFunc(strings.ToLower(v), func(r rune) bool { return r == ',' || r == ' ' || r == ';' }) {
+		code := lang.Code(part)
+		if code == "" {
+			return "", fmt.Errorf("%q is no language (write codes like de or de,fr)", part)
+		}
+		if !slices.Contains(codes, code) {
+			codes = append(codes, code)
+		}
+	}
+	return strings.Join(codes, ","), nil
+}
+
 func parseBool(v string) (bool, error) {
 	switch strings.ToLower(v) {
 	case "true", "yes", "on", "1":
@@ -496,6 +516,8 @@ func settingValue(c config, key string) string {
 		return strconv.FormatBool(c.SRTOnly)
 	case "keepSubtitles":
 		return c.KeepSubtitles
+	case "translateTo":
+		return c.TranslateTo
 	case "outputFolder":
 		return c.OutputFolder
 	case "watchFolder":

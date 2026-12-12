@@ -61,7 +61,7 @@ func loadCleaner(paths appPaths, out *output, logger *slog.Logger) subtitle.Clea
 // jobSettings are the settings of one file's job.
 func jobSettings(cfg config, cleaner subtitle.Cleaner) job.Settings {
 	return job.Settings{
-		Model: cfg.Model, Channel: -1, MP4: cfg.Container == "mp4", SRTOnly: cfg.SRTOnly, Keep: media.ParseKeep(cfg.KeepSubtitles), OutDir: cfg.OutputFolder,
+		Model: cfg.Model, Channel: -1, MP4: cfg.Container == "mp4", SRTOnly: cfg.SRTOnly, Keep: media.ParseKeep(cfg.KeepSubtitles), TranslateTo: splitList(cfg.TranslateTo), OutDir: cfg.OutputFolder,
 		Silence: cfg.SilenceFilter, VADThreshold: cfg.SilenceThold, VADPadMS: cfg.SilencePadMs,
 		Beam: cfg.BeamSize, Prompt: cfg.Prompt, Cleaner: cleaner,
 		Layout: subtitle.Layout{MaxCharsPerLine: cfg.MaxCharsPerLine, MaxLines: cfg.MaxLines, MaxCPS: cfg.MaxCPS,
@@ -86,12 +86,20 @@ func work(ctx context.Context, cfg config, paths appPaths, opts options, out *ou
 	if err != nil {
 		return err
 	}
-	if names, bytes := rt.Missing(cfg.Model); len(names) > 0 {
+	names, bytes := rt.Missing(cfg.Model)
+	if opts.to != nil && *opts.to != "" || opts.to == nil && cfg.TranslateTo != "" {
+		n, b := rt.MissingTranslator()
+		names, bytes = append(names, n...), bytes+b
+	}
+	if len(names) > 0 {
 		out.Info(fmt.Sprintf("First use: downloading %s (%s), once.", strings.Join(names, ", "), sizeText(bytes)))
 	}
 	runner := newRunner(rt, cfg, paths, logger)
 	s := jobSettings(cfg, loadCleaner(paths, out, logger))
 	s.Language, s.Translate, s.Tracks, s.Channel, s.Force = opts.lang, opts.translate, opts.tracks, opts.channel, opts.force
+	if opts.to != nil {
+		s.TranslateTo = splitList(*opts.to)
+	}
 
 	failed := 0
 	for i, f := range files {
@@ -284,4 +292,12 @@ func reportFileError(out *output, logger *slog.Logger, err error) {
 	}
 	out.Error(err.Error())
 	logger.Warn("file failed", "err", err)
+}
+
+// splitList splits "de,fr" into its parts; nil for "".
+func splitList(v string) []string {
+	if v == "" {
+		return nil
+	}
+	return strings.Split(v, ",")
 }

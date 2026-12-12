@@ -281,6 +281,13 @@ func (s *webServer) runJob(ctx context.Context, j *webJob, emit func(job.Event))
 		st.Model = j.Opts.Model
 	}
 	st.Language, st.Translate, st.Force = j.Opts.Lang, j.Opts.Translate, j.Opts.Force
+	if j.Opts.To != nil {
+		codes, err := parseLanguages(*j.Opts.To)
+		if err != nil {
+			return nil, userError(err, "Unknown language to translate into: "+*j.Opts.To, "Write codes like de or de,fr.")
+		}
+		st.TranslateTo = splitList(codes)
+	}
 	for _, t := range j.Opts.Tracks {
 		st.Tracks = append(st.Tracks, t-1)
 	}
@@ -459,17 +466,22 @@ func (s *webServer) state(w http.ResponseWriter, r *http.Request) {
 	cfg, dl, setup := s.cfg, s.dl, s.setup
 	s.mu.Unlock()
 	names, bytes := s.rt.Missing(cfg.Model)
+	if cfg.TranslateTo != "" {
+		n, b := s.rt.MissingTranslator()
+		names, bytes = append(names, n...), bytes+b
+	}
 	if names == nil {
 		names = []string{}
 	}
 	writeJSON(w, map[string]any{
-		"jobs":     s.q.list(),
-		"download": dl,
-		"setup":    setup,
-		"missing":  map[string]any{"names": names, "bytes": bytes},
-		"watch":    map[string]any{"folder": cfg.WatchFolder, "problem": watchFolderProblem(cfg.WatchFolder)},
-		"model":    cfg.Model,
-		"outputs":  map[string]any{"container": cfg.Container, "srtOnly": cfg.SRTOnly, "folder": cfg.OutputFolder},
+		"jobs":        s.q.list(),
+		"download":    dl,
+		"setup":       setup,
+		"missing":     map[string]any{"names": names, "bytes": bytes},
+		"watch":       map[string]any{"folder": cfg.WatchFolder, "problem": watchFolderProblem(cfg.WatchFolder)},
+		"model":       cfg.Model,
+		"translateTo": cfg.TranslateTo,
+		"outputs":     map[string]any{"container": cfg.Container, "srtOnly": cfg.SRTOnly, "folder": cfg.OutputFolder},
 	})
 }
 

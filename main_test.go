@@ -140,3 +140,21 @@ func TestCrashBecomesExitCode(t *testing.T) {
 		t.Fatalf("code %d, stderr %q", code, stderr.String())
 	}
 }
+
+func TestToTakesLanguagesLikeTheFirstProgram(t *testing.T) {
+	opts, err := parseFlags([]string{"-to:de,French", "a.mkv"}, &bytes.Buffer{})
+	if err != nil || opts.to == nil || *opts.to != "de,fr" {
+		t.Fatalf("to %v, err %v", opts.to, err)
+	}
+	opts, err = parseFlags([]string{"-to", "none", "a.mkv"}, &bytes.Buffer{})
+	if err != nil || opts.to == nil || *opts.to != "" {
+		t.Fatalf("none: to %v, err %v", opts.to, err)
+	}
+	opts, _ = parseFlags([]string{"a.mkv"}, &bytes.Buffer{})
+	if opts.to != nil {
+		t.Fatal("without -to the setting must count")
+	}
+	if _, err := parseFlags([]string{"-to:xx-nope", "a.mkv"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("a wrong language was taken")
+	}
+}

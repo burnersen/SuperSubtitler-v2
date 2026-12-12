@@ -40,6 +40,7 @@ var ErrSilent = errors.New("the program gave no sign of life")
 
 type Options struct {
 	Stdout, Stderr io.Writer     // where the output goes (nil: discarded); both count as a sign of life
+	Stdin          io.Reader     // what the child reads (nil: nothing); not together with Stop
 	Silence        time.Duration // watchdog: stop after this long without output; 0 = no watchdog
 	Grace          time.Duration // after Stop, wait this long before the hard end; 0 = 10 seconds
 	Stop           func(stdin io.Writer) error
@@ -68,7 +69,9 @@ func Run(ctx context.Context, opt Options, program string, args ...string) error
 	cmd.Stdout = act.writer(opt.Stdout)
 	cmd.Stderr = act.writer(opt.Stderr)
 	var stdin io.WriteCloser
-	if opt.Stop != nil {
+	if opt.Stop == nil {
+		cmd.Stdin = opt.Stdin
+	} else {
 		var err error
 		if stdin, err = cmd.StdinPipe(); err != nil {
 			return fmt.Errorf("start %s: %w", name, err)

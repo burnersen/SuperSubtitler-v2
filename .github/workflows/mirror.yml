@@ -3,9 +3,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Fills the own mirror (release "runtime" of this repo) with FFmpeg and the
-# speech models of internal/runtime/runtime.json (kit 08 S4), so a renamed or
-# deleted original never breaks an install. The engine has its own workflow
-# (engine.yml), because it is built here.
+# speech and translation models of internal/runtime/runtime.json (kit 08 S4),
+# so a renamed or deleted original never breaks an install. Engine and
+# translator have their own workflows (engine.yml, translator.yml), because
+# they are built here.
 #
 #   Actions > Mirror > Run workflow
 #
@@ -44,7 +45,7 @@ jobs:
           echo "| File | Size | SHA-256 | Source |" > summary.md
           echo "|---|---|---|---|" >> summary.md
           # One file at a time: the models are large and the runner's disk is not.
-          jq -c '[.ffmpeg.builds[], .models[]][]' "$rj" | while read -r entry; do
+          jq -c '[.ffmpeg.builds[], .models[], .translation][]' "$rj" | while read -r entry; do
             file=$(jq -r .file <<<"$entry"); size=$(jq -r .size <<<"$entry"); sha=$(jq -r .sha256 <<<"$entry")
             url=$(jq -r '.urls[-1]' <<<"$entry"); src=$(jq -r '.source // .build' <<<"$entry")
             if gh release view runtime -R "$REPO" --json assets --jq '.assets[] | "\(.name) \(.size)"' | grep -qx "$file $size"; then

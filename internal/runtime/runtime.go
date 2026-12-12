@@ -68,6 +68,10 @@ type Manifest struct {
 	Engine component        `json:"engine"`
 	FFmpeg component        `json:"ffmpeg"`
 	Models map[string]Model `json:"models"`
+	// Translator (llama.cpp with translate/) and its model (MADLAD-400)
+	// translate subtitles into other languages; loaded only when wanted.
+	Translator  component `json:"translator"`
+	Translation Model     `json:"translation"`
 }
 
 // Load reads the embedded runtime.json.
@@ -161,7 +165,7 @@ func (r *Runtime) Engine(ctx context.Context) (string, error) {
 		return "", userr.New(nil, "There is no speech engine for this computer ("+Platform()+") yet",
 			"Build whisper.cpp yourself and name its ssv2-engine in the setting enginePath.")
 	}
-	home := filepath.Join(r.opt.Dir, "engine", strings.TrimSuffix(strings.TrimSuffix(b.File, ".zip"), ".tar.gz"))
+	home := filepath.Join(r.opt.Dir, "engine", archiveBase(b.File))
 	exe := filepath.Join(home, exeName("ssv2-engine"))
 	err := r.installArchive(ctx, "speech engine "+r.m.Engine.Version, b, home, func(name string) (string, bool) {
 		return flatName(name), true
@@ -234,20 +238,24 @@ func (r *Runtime) ModelPath(ctx context.Context, key string) (string, error) {
 	if !ok {
 		return "", userr.New(nil, "Unknown model "+key, "Choose one of: "+strings.Join(r.m.ModelKeys(), ", ")+".")
 	}
-	dir := filepath.Join(r.opt.Dir, "models")
 	if r.opt.Newest && m.Latest != "" {
-		m.File, dir = newest(m.File), filepath.Join(dir, "newest")
+		return r.modelFile(ctx, "speech model "+m.Name, newest(m.File), filepath.Join(r.opt.Dir, "models", "newest"))
 	}
-	target := filepath.Join(dir, m.File.File)
+	return r.modelFile(ctx, "speech model "+m.Name, m.File, filepath.Join(r.opt.Dir, "models"))
+}
+
+// modelFile returns the path of model file f in dir, obtaining it first.
+func (r *Runtime) modelFile(ctx context.Context, what string, f File, dir string) (string, error) {
+	target := filepath.Join(dir, f.File)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if ok, _ := r.acceptable(target, m.File); ok {
+	if ok, _ := r.acceptable(target, f); ok {
 		return target, nil
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", userr.New(err, "Cannot create the folder "+dir, "Check that the program may write there.")
 	}
-	src, err := r.obtain(ctx, "speech model "+m.Name, m.File)
+	src, err := r.obtain(ctx, what, f)
 	if err != nil {
 		return "", err
 	}
@@ -257,6 +265,44 @@ func (r *Runtime) ModelPath(ctx context.Context, key string) (string, error) {
 		}
 	}
 	return target, nil
+}
+
+// Translator returns the paths of ssv2-translate (translate/) and of its
+// model, installing both first where needed.
+func (r *Runtime) Translator(ctx context.Context) (exe, model string, err error) {
+	b, ok := r.m.Translator.Builds[Platform()]
+	if !ok || b.Size == 0 {
+		return "", "", userr.New(nil, "There is no translator for this computer ("+Platform()+") yet",
+			"Leave the setting translateTo empty; the subtitles are then made in the spoken language only.")
+	}
+	home := filepath.Join(r.opt.Dir, "translator", archiveBase(b.File))
+	exe = filepath.Join(home, exeName("ssv2-translate"))
+	err = r.installArchive(ctx, "translator "+r.m.Translator.Version, b, home, func(name string) (string, bool) {
+		return flatName(name), true
+	}, exe)
+	if err != nil {
+		return "", "", err
+	}
+	m := r.m.Translation
+	model, err = r.modelFile(ctx, "translation model "+m.Name, m.File, filepath.Join(r.opt.Dir, "models"))
+	return exe, model, err
+}
+
+// MissingTranslator lists what still has to be downloaded to translate.
+func (r *Runtime) MissingTranslator() (names []string, bytes int64) {
+	b := r.m.Translator.Builds[Platform()]
+	if _, err := os.Stat(filepath.Join(r.opt.Dir, "translator", archiveBase(b.File), installedMarker)); err != nil {
+		names, bytes = append(names, "translator"), bytes+b.Size
+	}
+	m := r.m.Translation
+	if _, err := os.Stat(filepath.Join(r.opt.Dir, "models", m.File.File)); err != nil {
+		names, bytes = append(names, "translation model "+m.Name), bytes+m.Size
+	}
+	return names, bytes
+}
+
+func archiveBase(file string) string {
+	return strings.TrimSuffix(strings.TrimSuffix(file, ".zip"), ".tar.gz")
 }
 
 // Missing lists what still has to be downloaded for a run with model key,
@@ -270,7 +316,7 @@ func (r *Runtime) Missing(key string) (names []string, bytes int64) {
 	}
 	if r.opt.EnginePath == "" {
 		b := r.m.Engine.Builds[Platform()]
-		_, err := os.Stat(filepath.Join(r.opt.Dir, "engine", strings.TrimSuffix(strings.TrimSuffix(b.File, ".zip"), ".tar.gz"), installedMarker))
+		_, err := os.Stat(filepath.Join(r.opt.Dir, "engine", archiveBase(b.File), installedMarker))
 		add("speech engine", b, err == nil)
 	}
 	if r.opt.FFmpegPath == "" {

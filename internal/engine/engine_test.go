@@ -31,3 +31,13 @@ func TestParseResultReadsTheAlignedTimes(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func TestTranslatorLinesAreCounted(t *testing.T) {
+	got, err := parseLines("Hallo\r\n\r\nWelt\r\n", 3)
+	if err != nil || len(got) != 3 || got[0] != "Hallo" || got[1] != "" || got[2] != "Welt" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if _, err := parseLines("a\n", 2); err == nil {
+		t.Fatal("a missing line was not noticed")
+	}
+}

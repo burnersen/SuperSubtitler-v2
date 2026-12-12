@@ -30,11 +30,12 @@ const (
 
 // jobOptions are what the user chose for one file on the page.
 type jobOptions struct {
-	Lang      string `json:"lang"`      // "" detect
-	Translate bool   `json:"translate"` // subtitles in English
-	Tracks    []int  `json:"tracks"`    // 1-based; empty: the best of every language
-	Model     string `json:"model"`     // "" the setting
-	Force     bool   `json:"force"`     // again, even with results there
+	Lang      string  `json:"lang"`         // "" detect
+	Translate bool    `json:"translate"`    // subtitles in English
+	To        *string `json:"to,omitempty"` // also in these languages "de,fr"; nil the setting
+	Tracks    []int   `json:"tracks"`       // 1-based; empty: the best of every language
+	Model     string  `json:"model"`        // "" the setting
+	Force     bool    `json:"force"`        // again, even with results there
 }
 
 type webJob struct {

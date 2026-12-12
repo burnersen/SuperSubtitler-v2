@@ -20,6 +20,7 @@ const App = (() => {
     detect: "Listening to track {n} of {m}",
     extract: "Reading the sound of track {a}",
     transcribe: "Writing down track {a} ({lang})",
+    translate: "Translating the subtitles into {lang}",
     write: "Writing the video with the subtitles",
     done: "Done",
   };
@@ -58,6 +59,7 @@ const App = (() => {
     const line = h("div", { class: "job-line" }, badge(j.state));
     if (j.watched) line.append(h("span", { class: "badge", text: T("watched folder") }));
     if (j.opts && j.opts.translate) line.append(h("span", { class: "badge", text: T("in English") }));
+    if (j.opts && j.opts.to) line.append(h("span", { class: "badge", text: T("also {langs}", { langs: j.opts.to }) }));
     if (j.state === "running") {
       line.append(h("span", { class: "muted", text: stageText(j, dl) }));
       if (j.started) line.append(h("span", { class: "muted", text: T("for {t}", { t: UI.duration((Date.now() - Date.parse(j.started)) / 1000) }) }));
@@ -206,5 +208,5 @@ const App = (() => {
   }
 
   document.addEventListener("DOMContentLoaded", start);
-  return { refresh };
+  return { refresh, translateTo: () => (last && last.translateTo) || "" };
 })();

@@ -1,5 +1,5 @@
 {
-  "about": "The one place for the files SuperSubtitler-v2 downloads (kit 08 S4). Embedded into the program. Each file is tried from its URLs in order: first the own mirror (release 'runtime' of this repository), then the original. Only a file of exactly this size and SHA-256 is kept. Engine: whisper.cpp built from its exact source by .github/workflows/engine.yml. FFmpeg: the same builds as CryptBridge-v2 (Windows: gyan.dev full 9.0.2, also on Windows ARM64 through the x64 emulation; Linux: BtbN's static month end build of October 2026). Models: whisper.cpp's ggml models and the Silero VAD at a fixed revision of Hugging Face. 'latest' is used only when the user turns on newestFiles: the newest file of the original source, unchecked.",
+  "about": "The one place for the files SuperSubtitler-v2 downloads (kit 08 S4). Embedded into the program. Each file is tried from its URLs in order: first the own mirror (release 'runtime' of this repository), then the original. Only a file of exactly this size and SHA-256 is kept. Engine: whisper.cpp built from its exact source by .github/workflows/engine.yml. FFmpeg: the same builds as CryptBridge-v2 (Windows: gyan.dev full 9.0.2, also on Windows ARM64 through the x64 emulation; Linux: BtbN's static month end build of October 2026). Models: whisper.cpp's ggml models and the Silero VAD at a fixed revision of Hugging Face. Translator: llama.cpp built from its exact source by .github/workflows/translator.yml, with Google's MADLAD-400 3B (Apache 2.0) as GGUF, loaded only when subtitles are to be translated. 'latest' is used only when the user turns on newestFiles: the newest file of the original source, unchecked.",
   "engine": {
     "version": "1.9.6 build 2",
     "license": "MIT",
@@ -146,5 +146,23 @@
       ],
       "latest": "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin"
     }
+  },
+  "translator": {
+    "version": "llama.cpp e3473aa build 1",
+    "license": "MIT",
+    "source": "https://github.com/ggml-org/llama.cpp/tree/e3473aa5c01f53482aaa1bb5174e26673faf2ccf",
+    "builds": {}
+  },
+  "translation": {
+    "name": "MADLAD-400 3B",
+    "file": "madlad400-3b-mt-q4_k_m.gguf",
+    "size": 1858124864,
+    "sha256": "fc56f16d215db71e856de3c3770974c867e3d95a782d415d4cfabc9fb470b8e4",
+    "translate": false,
+    "source": "https://huggingface.co/mtsdurica/madlad400-3b-mt-Q4_K_M-GGUF/blob/7f55e827c4c2fd1fdc52893879e18966d2867dba/madlad400-3b-mt-q4_k_m.gguf",
+    "urls": [
+      "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/madlad400-3b-mt-q4_k_m.gguf",
+      "https://huggingface.co/mtsdurica/madlad400-3b-mt-Q4_K_M-GGUF/resolve/7f55e827c4c2fd1fdc52893879e18966d2867dba/madlad400-3b-mt-q4_k_m.gguf"
+    ]
   }
 }

@@ -31,6 +31,7 @@ type Settings struct {
 	Model        string     // runtime model key or own file
 	Language     string     // forced source language; "" detect
 	Translate    bool       // subtitles in English (Whisper's own translation)
+	TranslateTo  []string   // also subtitles in these languages (MADLAD-400), codes like "de"
 	Tracks       []int      // audio ordinals; nil: the best of every language
 	Channel      int        // a single physical channel; -1 the usual mix
 	MP4          bool       // MP4 instead of MKV
@@ -56,7 +57,8 @@ const (
 	StageDetect     Stage = "detect"  // finding the languages
 	StageExtract    Stage = "extract" // reading the sound of a track
 	StageTranscribe Stage = "transcribe"
-	StageWrite      Stage = "write" // subtitles and video
+	StageTranslate  Stage = "translate" // subtitles into other languages
+	StageWrite      Stage = "write"     // subtitles and video
 	StageDone       Stage = "done"
 )
 
@@ -404,6 +406,7 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 	res := &Result{}
 	var subs []media.Subtitle
 	used := map[string]int{}
+	var made []madeTrack // for the translations
 	for n, p := range picks {
 		st := audio[p.ordinal]
 		emit(Event{Stage: StageExtract, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Text: fmt.Sprintf("Reading the sound of track %d", p.ordinal+1)})
@@ -444,14 +447,9 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 		if tag == "" {
 			tag = "und"
 		}
-		used[tag]++
-		name := base + "." + tag
-		if used[tag] > 1 {
-			name += "." + strconv.Itoa(used[tag])
-		}
-		srt := name + ".srt"
-		if err := writeAtomic(srt, []byte(subtitle.Render(cues))); err != nil {
-			return nil, userr.New(err, "Cannot write "+srt, "Check the free space and that the program may write there.")
+		srt, err := writeSubtitle(base, tag, used, cues)
+		if err != nil {
+			return nil, err
 		}
 		res.Subtitles = append(res.Subtitles, srt)
 		title := lang.Name(outLang, false)
@@ -459,6 +457,28 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 			title += " (translated)"
 		}
 		subs = append(subs, media.Subtitle{Path: srt, Lang: outLang, Title: title + " (SuperSubtitler-v2)", Default: n == 0})
+		made = append(made, madeTrack{lang: outLang, cues: cues})
+	}
+
+	if len(s.TranslateTo) > 0 && len(made) > 0 {
+		more, err := r.translate(ctx, s, made, emit)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range more {
+			srt, err := writeSubtitle(base, t.lang, used, t.cues)
+			if err != nil {
+				return nil, err
+			}
+			res.Subtitles = append(res.Subtitles, srt)
+			subs = append(subs, media.Subtitle{Path: srt, Lang: t.lang, Title: lang.Name(t.lang, false) + " (translated, SuperSubtitler-v2)"})
+		}
+		if len(more) > 0 && len(subs) > len(more) {
+			// The translation is what the user asked for: it is shown first.
+			for i := range subs {
+				subs[i].Default = i == len(subs)-len(more)
+			}
+		}
 	}
 
 	if info.HasVideo() && !s.SRTOnly && len(s.Keep.Subs(subs)) > 0 {
@@ -482,6 +502,75 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 	}
 	emit(Event{Stage: StageDone, Percent: 100, Text: "Done"})
 	return res, nil
+}
+
+// madeTrack is the subtitles of one language.
+type madeTrack struct {
+	lang string
+	cues []subtitle.Cue
+}
+
+// writeSubtitle writes BASE.tag.srt (BASE.tag.2.srt for a second one).
+func writeSubtitle(base, tag string, used map[string]int, cues []subtitle.Cue) (string, error) {
+	used[tag]++
+	name := base + "." + tag
+	if used[tag] > 1 {
+		name += "." + strconv.Itoa(used[tag])
+	}
+	srt := name + ".srt"
+	if err := writeAtomic(srt, []byte(subtitle.Render(cues))); err != nil {
+		return "", userr.New(err, "Cannot write "+srt, "Check the free space and that the program may write there.")
+	}
+	return srt, nil
+}
+
+// translate makes the subtitles of every language of s.TranslateTo that is
+// not spoken in the file already, from one of the made tracks: English
+// when there is one (the model translates from English best), else the
+// first.
+func (r *Runner) translate(ctx context.Context, s Settings, made []madeTrack, emit func(Event)) ([]madeTrack, error) {
+	have := map[string]bool{}
+	src := made[0]
+	for _, m := range made {
+		have[m.lang] = true
+		if m.lang == "en" && src.lang != "en" {
+			src = m
+		}
+	}
+	var targets []string
+	for _, to := range s.TranslateTo {
+		if to = lang.Code(to); to != "" && !have[to] && !slices.Contains(targets, to) {
+			targets = append(targets, to)
+		}
+	}
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	emit(Event{Stage: StagePrepare, Text: "Getting the translator ready"})
+	exe, model, err := r.RT.Translator(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tr := &engine.Translator{Path: exe, Model: model, Threads: r.Threads, NoGPU: r.NoGPU, Log: logWriter{r.Log}}
+	units := subtitle.Units(src.cues)
+	texts := make([]string, len(units))
+	for i, u := range units {
+		texts[i] = u.Text
+	}
+	var out []madeTrack
+	for k, to := range targets {
+		text := fmt.Sprintf("Translating the subtitles into %s", lang.Name(to, false))
+		emit(Event{Stage: StageTranslate, Track: k + 1, Tracks: len(targets), Lang: to, Text: text})
+		lines, err := tr.Translate(ctx, to, texts, func(done int) {
+			emit(Event{Stage: StageTranslate, Track: k + 1, Tracks: len(targets), Lang: to, Percent: float64(done) * 100 / float64(len(texts)), Text: text})
+		})
+		if err != nil {
+			return nil, err
+		}
+		r.Log.Info("translated", "from", src.lang, "to", to, "units", len(units))
+		out = append(out, madeTrack{lang: to, cues: subtitle.ApplyTranslations(src.cues, units, lines, s.Layout)})
+	}
+	return out, nil
 }
 
 func transcribeText(ordinal int, l string) string {

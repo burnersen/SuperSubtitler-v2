@@ -199,6 +199,14 @@ const I18N = (() => {
     "Copied. Paste it into the other browser.": "Kopiert. Füge es im anderen Browser ein.",
     "Paste this address into any browser on this computer. Keep it to yourself: whoever has it can use the program.": "Füge diese Adresse in einen beliebigen Browser auf diesem Computer ein. Gib sie nicht weiter: Wer sie hat, kann das Programm bedienen.",
     "Subtitles in the new video": "Untertitel in der neuen Videodatei",
+    "Also subtitles in": "Auch Untertitel in",
+    "translator": "Übersetzer",
+    "Also subtitles in these languages, translated from what is spoken (like de, or de,fr). Empty: only the spoken language. A language that is spoken in the file already is not translated. Needs the translator (MADLAD-400, 1.9 GB, downloaded once); on the processor alone it takes some minutes per hour of film.": "Zusätzlich Untertitel in diesen Sprachen, übersetzt aus dem Gesprochenen (z. B. de oder de,fr). Leer: nur die gesprochene Sprache. Eine Sprache, die in der Datei schon gesprochen wird, wird nicht übersetzt. Braucht den Übersetzer (MADLAD-400, 1,9 GB, einmal geladen); nur mit dem Prozessor dauert das einige Minuten pro Stunde Film.",
+    "e.g. de or de,fr": "z. B. de oder de,fr",
+    "Translated from what is spoken (MADLAD-400). Empty: only the spoken language.": "Übersetzt aus dem Gesprochenen (MADLAD-400). Leer: nur die gesprochene Sprache.",
+    "also {langs}": "auch {langs}",
+    "Getting the translator ready": "Übersetzer wird vorbereitet",
+    "Translating the subtitles into {lang}": "Übersetze die Untertitel ins {lang}",
     "Which subtitle tracks the new video gets: all (those of the original and the new ones), new (only the new ones), or languages like de,en (old and new ones of these languages only). Audio tracks always stay as they are.": "Welche Untertitelspuren die neue Videodatei bekommt: all (die des Originals und die neuen), new (nur die neuen) oder Sprachen wie de,en (alte und neue nur in diesen Sprachen). Die Tonspuren bleiben immer, wie sie sind.",
     "Stopping …": "Halte an …",
     "Unpacking {what} …": "Entpacke {what} …",
@@ -239,7 +247,7 @@ const I18N = (() => {
   /* german end */
 
   // Beginnings of texts the program puts together (a name follows).
-  const DE_START = [["The update did not work: ", "Das Update hat nicht geklappt: "], ["speech model ", "Sprachmodell "], ["speech engine ", "Sprach-Engine "]];
+  const DE_START = [["The update did not work: ", "Das Update hat nicht geklappt: "], ["speech model ", "Sprachmodell "], ["speech engine ", "Sprach-Engine "], ["translation model ", "Übersetzungsmodell "], ["translator ", "Übersetzer "]];
 
   const TABLES = { de: DE };
   let current = LANGS.includes(document.documentElement.lang) ? document.documentElement.lang : "en";
