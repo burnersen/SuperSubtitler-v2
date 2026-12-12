@@ -451,3 +451,46 @@ func Without(cues, others []Cue) []Cue {
 		return slices.ContainsFunc(others, func(o Cue) bool { return mid >= o.Start && mid <= o.End })
 	})
 }
+
+// Text renders cues as plain text to read, for recordings without a
+// picture: one paragraph per part of speech, each with the time it starts
+// at ([1:02:03]). A pause of at least 2 s starts the next paragraph, and
+// so does the end of a sentence once a paragraph is long.
+func Text(cues []Cue) string {
+	var b strings.Builder
+	last, para, prev := -1.0, 0, ""
+	for _, c := range cues {
+		text := strings.TrimSpace(strings.Join(c.Lines, " "))
+		if text == "" {
+			continue
+		}
+		switch {
+		case last < 0:
+			b.WriteString(textTime(c.Start) + " ")
+		case c.Start-last >= 2 || (para >= 600 && sentenceEnd(prev)):
+			b.WriteString("\n\n" + textTime(c.Start) + " ")
+			para = 0
+		default:
+			b.WriteString(" ")
+		}
+		b.WriteString(text)
+		last, prev, para = c.End, text, para+len(text)+1
+	}
+	if b.Len() > 0 {
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func sentenceEnd(s string) bool {
+	return strings.HasSuffix(s, ".") || strings.HasSuffix(s, "?") || strings.HasSuffix(s, "!") || strings.HasSuffix(s, "…")
+}
+
+func textTime(sec float64) string {
+	total := int(max(sec, 0))
+	h, m, s := total/3600, total/60%60, total%60
+	if h > 0 {
+		return fmt.Sprintf("[%d:%02d:%02d]", h, m, s)
+	}
+	return fmt.Sprintf("[%d:%02d]", m, s)
+}

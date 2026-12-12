@@ -88,6 +88,7 @@ type Event struct {
 // Result of a job.
 type Result struct {
 	Subtitles []string // .srt files written
+	Texts     []string // .txt files with the plain text (recordings without a picture)
 	Video     string   // the video with subtitles, "" without
 	Notes     []string // things the user should know (MKV instead of MP4 ...)
 	Skipped   bool     // the results were there already
@@ -104,8 +105,11 @@ type Runner struct {
 
 // Video and audio files the program takes.
 var (
-	VideoExt = []string{".mkv", ".mp4", ".mov", ".m4v", ".avi", ".ts", ".m2ts", ".mts", ".webm", ".mpg", ".mpeg", ".wmv", ".flv", ".3gp", ".vob"}
-	AudioExt = []string{".m4a", ".mp3", ".wav", ".flac", ".aac", ".ogg", ".opus", ".m4b", ".wma", ".mka"}
+	VideoExt = []string{".mkv", ".mp4", ".mov", ".m4v", ".avi", ".ts", ".m2ts", ".mts", ".webm", ".mpg", ".mpeg", ".wmv", ".flv", ".3gp", ".3g2", ".vob",
+		".ogv", ".asf", ".divx", ".f4v", ".rm", ".rmvb", ".mxf", ".dv", ".m2v", ".mod", ".tod"}
+	AudioExt = []string{".m4a", ".mp3", ".wav", ".flac", ".aac", ".ogg", ".opus", ".m4b", ".wma", ".mka",
+		".aif", ".aiff", ".aifc", ".caf", ".amr", ".awb", ".3ga", ".m4r", ".oga", ".spx", ".weba", ".wv", ".ape", ".mpc", ".tta",
+		".ac3", ".eac3", ".dts", ".mp2", ".mpa", ".au", ".snd", ".voc", ".w64", ".rf64", ".qcp", ".gsm", ".ra", ".dss"}
 )
 
 // Takes says whether path looks like a file the program works on, and not
@@ -122,6 +126,11 @@ func Takes(path string) bool {
 		}
 	}
 	return false
+}
+
+// IsAudio says whether path is a sound file by its name (a recording).
+func IsAudio(path string) bool {
+	return slices.Contains(AudioExt, strings.ToLower(filepath.Ext(path)))
 }
 
 // IsResult tells a video this program wrote (name.subbed.ext): it is
@@ -480,6 +489,9 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 			return nil, err
 		}
 		res.Subtitles = append(res.Subtitles, srt)
+		if err := res.addText(srt, cues, !info.HasVideo()); err != nil {
+			return nil, err
+		}
 		title := lang.Name(outLang, false)
 		if s.Translate {
 			title += " (translated)"
@@ -499,6 +511,9 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 				return nil, err
 			}
 			res.Subtitles = append(res.Subtitles, srt)
+			if err := res.addText(srt, t.cues, !info.HasVideo()); err != nil {
+				return nil, err
+			}
 			subs = append(subs, media.Subtitle{Path: srt, Lang: t.lang, Title: lang.Name(t.lang, false) + " (translated, SuperSubtitler-v2)"})
 		}
 		if len(more) > 0 && len(subs) > len(more) {
@@ -643,6 +658,21 @@ type madeTrack struct {
 	lang  string
 	cues  []subtitle.Cue
 	heard map[string][]subtitle.Cue // parts in other languages as they were heard, by language
+}
+
+// addText writes the plain text of a recording next to its subtitles
+// (name.de.txt beside name.de.srt), when want: a recording is read, not
+// watched.
+func (res *Result) addText(srt string, cues []subtitle.Cue, want bool) error {
+	if !want {
+		return nil
+	}
+	txt := strings.TrimSuffix(srt, ".srt") + ".txt"
+	if err := writeAtomic(txt, []byte(subtitle.Text(cues))); err != nil {
+		return userr.New(err, "Cannot write "+txt, "Check the free space and that the program may write there.")
+	}
+	res.Texts = append(res.Texts, txt)
+	return nil
 }
 
 // writeSubtitle writes BASE.tag.srt (BASE.tag.2.srt for a second one).

@@ -21,11 +21,12 @@ import (
 )
 
 type browseEntry struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
-	Size int64  `json:"size,omitempty"`
-	Done bool   `json:"done,omitempty"` // has subtitles already
-	Made bool   `json:"made,omitempty"` // made by this program (.subbed.): shown, not chosen
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	Size  int64  `json:"size,omitempty"`
+	Done  bool   `json:"done,omitempty"`  // has subtitles already
+	Made  bool   `json:"made,omitempty"`  // made by this program (.subbed.): shown, not chosen
+	Audio bool   `json:"audio,omitempty"` // sound only (a recording): no video is made
 }
 
 type browseList struct {
@@ -111,7 +112,7 @@ func browse(dir, outDir string) (browseList, error) {
 			l.Files = append(l.Files, browseEntry{Name: e.Name(), Path: p, Size: size, Made: true})
 			continue
 		}
-		l.Files = append(l.Files, browseEntry{Name: e.Name(), Path: p, Size: size, Done: job.HasResults(p, outDir)})
+		l.Files = append(l.Files, browseEntry{Name: e.Name(), Path: p, Size: size, Done: job.HasResults(p, outDir), Audio: job.IsAudio(p)})
 	}
 	less := func(list []browseEntry) func(i, j int) bool {
 		return func(i, j int) bool { return strings.ToLower(list[i].Name) < strings.ToLower(list[j].Name) }

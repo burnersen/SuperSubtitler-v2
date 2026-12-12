@@ -41,6 +41,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -72,7 +73,7 @@ func main() {
 	// close at once and take every message with it. The wait ends by itself
 	// after a minute, so a scheduled task that starts the program the same
 	// way never hangs.
-	if launchedByDoubleClick() && !noWait {
+	if launchedByDoubleClick() && !noWait && !quitByPage.Load() {
 		waitForEnter(os.Stdin, os.Stdout, time.Minute)
 	}
 	os.Exit(code)
@@ -84,6 +85,9 @@ var afterUpdate int
 
 // noWait is -nowait: set by run, read by main.
 var noWait bool
+
+// quitByPage: Quit on the web page ended the program, nothing to read.
+var quitByPage atomic.Bool
 
 type options struct {
 	command     string // "", serve, setup, install, uninstall, link

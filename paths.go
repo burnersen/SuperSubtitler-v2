@@ -31,6 +31,13 @@ func (p appPaths) CleanerFile() string {
 	return filepath.Join(filepath.Dir(p.ConfigFile), "cleaner.txt")
 }
 
+// QueueFile keeps the queue of the web page, so it goes on after a restart.
+func (p appPaths) QueueFile() string { return filepath.Join(p.DataDir, "queue.json") }
+
+// DropDir holds copies of files dragged onto the page until their
+// subtitles are made.
+func (p appPaths) DropDir() string { return filepath.Join(p.DataDir, "drops") }
+
 // ServeFile tells a second start where the running web page is (address
 // with its key); readable only by this user.
 func (p appPaths) ServeFile() string { return filepath.Join(p.DataDir, "serve.txt") }

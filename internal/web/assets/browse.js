@@ -15,8 +15,11 @@ const Browse = (() => {
   let lastDir = "";
   try { lastDir = localStorage.getItem("ssv2.dir") || ""; } catch (e) { /* private mode */ }
 
-  function open(info) {
+  // open shows the dialog; pre are files dragged onto the page (drop.js):
+  // { dir, paths, results }, chosen at once.
+  function open(info, pre) {
     const chosen = new Map(); // path -> name
+    if (pre) pre.paths.forEach((p) => chosen.set(p, p.split(/[\\/]/).pop()));
     const listBox = h("div", { class: "files" });
     const pathInput = h("input", { type: "text", "aria-label": T("Folder"), spellcheck: "false" });
     const crumbs = h("div", { class: "crumbs" });
@@ -65,6 +68,11 @@ const Browse = (() => {
       return chosen.size === 1 && ![...chosen.keys()][0].endsWith("/") && current && current.files.some((f) => chosen.has(f.path)) ? [...chosen.keys()][0] : "";
     }
 
+    // A recording (sound only) gets no video: format and kept tracks are hidden.
+    const formatField = h("div", { class: "field" }, h("span", { text: T("Format") }), formatPick);
+    const keepField = h("div", { class: "field" }, h("span", {}, T("Subtitles in the new video"), h("span", { class: "hint", text: T("Audio tracks always stay.") })), keepPick);
+    function videoOnly(on) { formatField.hidden = keepField.hidden = !on; }
+
     let shown = "";
     function showCount() {
       count.textContent = chosen.size === 0 ? T("Nothing chosen yet") : T("{n} chosen", { n: chosen.size });
@@ -78,6 +86,7 @@ const Browse = (() => {
         tracks = null;
         fromSub = "";
         fileInfo = null;
+        videoOnly(true);
         tracksBox.replaceChildren();
         sourceBox.replaceChildren();
         if (one) readFile(one);
@@ -93,6 +102,7 @@ const Browse = (() => {
       try { l = await get("/api/subtitles", { path }); } catch (err) { sourceBox.replaceChildren(errorBox(err)); return; }
       if (path !== shown) return;
       fileInfo = l;
+      videoOnly(l.video);
       const audioItems = l.audio.map((t) => ({ value: t.ordinal, label: T("Track {n}", { n: t.ordinal }) + ": " + (lang ? t.labelDe : t.label) + (t.side ? " · " + T("commentary") : "") }));
       const audio = Pick.chips(audioItems, { multi: true, value: l.audio.filter((t) => t.suggested).map((t) => t.ordinal), onChange: (v) => { tracks = v; summary(); } });
       const subItems = [{ value: "", label: T("Hear the sound") }];
@@ -104,9 +114,8 @@ const Browse = (() => {
       const subs = Pick.chips(subItems, { value: [""], onChange: ([v]) => { fromSub = v; audioBlock.hidden = !!v; summary(); } });
       const audioBlock = h("div", { class: "field" }, h("span", {}, T("Audio tracks"), h("span", { class: "hint", text: T("On: the best track of every language. Commentary and audio description stay off.") })), audio, h("div", { class: "row" }, tracksBtn), tracksBox);
       tracksBtn.onclick = () => listen(path, audio);
-      sourceBox.replaceChildren(
-        audioBlock,
-        subItems.length > 1 ? h("div", { class: "field" }, h("span", {}, T("Or translate subtitles that are there"), h("span", { class: "hint", text: T("Line by line with their times, without hearing the sound: quick.") })), subs) : null);
+      sourceBox.replaceChildren(audioBlock); // replaceChildren would write a null as text
+      if (subItems.length > 1) sourceBox.append(h("div", { class: "field" }, h("span", {}, T("Or translate subtitles that are there"), h("span", { class: "hint", text: T("Line by line with their times, without hearing the sound: quick.") })), subs));
       summary();
     }
 
@@ -123,7 +132,7 @@ const Browse = (() => {
         const spokenName = want.lang ? Pick.name(info, want.lang) : T("the spoken language");
         what = T("subtitles in {lang}", { lang: spokenName }) + (want.translate ? ", " + Pick.name(info, "en") : "") + (to.length ? ", " + T("translated into {langs}", { langs: to.join(", ") }) : "");
       }
-      const out = want.format === "srt" ? T("only .srt files") : (want.format === "mp4" ? "MP4" : "MKV") + ", " +
+      const out = fileInfo && !fileInfo.video ? T("subtitles (.srt) and the text to read (.txt)") : want.format === "srt" ? T("only .srt files") : (want.format === "mp4" ? "MP4" : "MKV") + ", " +
         (want.keep === "all" ? T("old subtitle tracks stay") : want.keep === "new" ? T("only the new subtitle tracks") : T("subtitle tracks in {langs}", { langs: Pick.list(want.keep).map((c) => Pick.name(info, c)).join(", ") }));
       summaryLine.textContent = name + ": " + what + " · " + out + (want.music ? " · " + T("music") : "");
     }
@@ -137,7 +146,7 @@ const Browse = (() => {
           h("span", { class: "size", text: UI.size(e.size || 0) }));
       }
       const box = h("input", { type: "checkbox", checked: chosen.has(e.path) || undefined, "aria-label": e.name });
-      const row = h("div", { class: "entry" + (chosen.has(e.path) ? " on" : "") }, box, icon(isDir ? "folder" : (/\.(mp3|m4a|wav|flac|aac|ogg|opus|m4b|wma|mka)$/i.test(e.name) ? "music" : "film")),
+      const row = h("div", { class: "entry" + (chosen.has(e.path) ? " on" : "") }, box, icon(isDir ? "folder" : (e.audio ? "music" : "film")),
         h("span", { class: "name", text: e.name }),
         e.done ? h("span", { class: "badge ok", text: T("has subtitles") }) : null,
         isDir ? null : h("span", { class: "size", text: UI.size(e.size || 0) }));
@@ -157,8 +166,10 @@ const Browse = (() => {
       let l;
       try { l = await get("/api/browse", { path: path || "" }); } catch (err) { UI.showError(errBox, err); if (!current && path) return go(""); return; }
       current = l;
-      lastDir = l.path;
-      try { localStorage.setItem("ssv2.dir", l.path); } catch (e) { /* private mode */ }
+      if (!pre || !l.path.startsWith(pre.dir)) { // the drops folder is no place to come back to
+        lastDir = l.path;
+        try { localStorage.setItem("ssv2.dir", l.path); } catch (e) { /* private mode */ }
+      }
       pathInput.value = l.path;
       crumbs.replaceChildren(...l.roots.map((r) => h("button", { type: "button", class: "ghost", text: r.name === "Home" ? T("Home") : r.name, onclick: () => go(r.path) })));
       const rows = [];
@@ -171,6 +182,34 @@ const Browse = (() => {
       showCount();
     }
     pathInput.addEventListener("keydown", (e) => { if (e.key === "Enter") go(pathInput.value.trim()); });
+
+    // The file window of the system (Explorer, the Linux desktop's), more
+    // than one file at a time; the list below stays for when there is none.
+    function folderOf(p) {
+      const d = p.replace(/[\\/][^\\/]*$/, "");
+      return /^[A-Za-z]:$/.test(d) ? d + "\\" : (d || "/");
+    }
+    async function pickSys(folder) {
+      UI.showError(errBox, null);
+      let r;
+      try {
+        r = await post("/api/pick", { folder, dir: current ? current.path : "", title: T(folder ? "Choose a folder" : "Choose videos or recordings") });
+      } catch (err) {
+        if (err.status === 501) pickBar.hidden = true;
+        UI.showError(errBox, err);
+        return;
+      }
+      if (!r.paths.length) return;
+      if (folder) {
+        chosen.set(r.paths[0], r.paths[0]);
+        toast(T("Every video in this folder and the folders inside it is taken."));
+      } else r.paths.forEach((p) => chosen.set(p, p.split(/[\\/]/).pop()));
+      await go(folder ? r.paths[0] : folderOf(r.paths[0]));
+    }
+    const pickBar = h("div", { class: "row pickbar", hidden: !info.picker },
+      h("button", { type: "button", class: "primary", text: T("Choose files …"), onclick: () => pickSys(false) }),
+      h("button", { type: "button", class: "ghost", text: T("Choose a folder …"), onclick: () => pickSys(true) }),
+      h("span", { class: "hint", text: T("or drag videos and recordings onto this page") }));
 
     const wholeFolder = h("button", { type: "button", class: "link", text: T("Choose this whole folder") });
     wholeFolder.addEventListener("click", () => {
@@ -234,6 +273,8 @@ const Browse = (() => {
     }
 
     start.addEventListener("click", async () => {
+      // A message when a video is done, also with the page in the background.
+      if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
       const many = !chosenOne();
       const opts = { lang: want.lang, translate: want.translate, model: want.model, force: want.force, music: want.music, other: want.other, format: want.format,
         tracks: tracks || [], to: many ? "" : want.to, keep: want.keep, fromSub };
@@ -248,6 +289,8 @@ const Browse = (() => {
 
     openDialog([
       h("h2", { text: T("Add videos") }),
+      pre ? h("p", { class: "note", text: T("Dragged in: the results go to {dir}", { dir: pre.results }) }) : null,
+      pickBar,
       crumbs,
       h("div", { class: "pathbar" }, pathInput, h("button", { type: "button", class: "ghost", text: T("Open"), onclick: () => go(pathInput.value.trim()) })),
       listBox,
@@ -260,8 +303,7 @@ const Browse = (() => {
         sourceBox,
         h("h3", { text: T("What you get") }),
         several, toBlock,
-        h("div", { class: "field" }, h("span", { text: T("Format") }), formatPick),
-        h("div", { class: "field" }, h("span", {}, T("Subtitles in the new video"), h("span", { class: "hint", text: T("Audio tracks always stay.") })), keepPick),
+        formatField, keepField,
         h("div", { class: "field" }, h("span", { text: T("Speech model") }), modelPick),
         h("h3", { text: T("Extras") }),
         toggle("music", "Music or concert: subtitle the singing too", "The silence filter is off for this file, so sung text is heard too. Takes a bit longer."),
@@ -272,7 +314,7 @@ const Browse = (() => {
       h("div", { class: "dialog-buttons" }, h("button", { type: "button", class: "ghost", text: T("Cancel"), onclick: closeDialog }), start),
     ], { wide: true, onClose: () => { if (looking) looking.abort(); } });
     showCount();
-    go(lastDir);
+    go(pre ? pre.dir : lastDir);
   }
 
   function langName(info, code) {

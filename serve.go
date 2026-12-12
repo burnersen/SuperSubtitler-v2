@@ -124,6 +124,8 @@ func serve(ctx context.Context, cfg config, paths appPaths, out *output, logger 
 		return err
 	}
 	s.q = newQueue(s.runJob)
+	s.q.keep(paths.QueueFile(), logger)
+	s.cleanDrops()
 	go s.q.work(ctx)
 	go newWatcher(s.watchFolder, s.q).run(ctx)
 
@@ -313,12 +315,23 @@ func (s *webServer) runJob(ctx context.Context, j *webJob, emit func(job.Event))
 	for _, t := range j.Opts.Tracks {
 		st.Tracks = append(st.Tracks, t-1)
 	}
+	dropped := s.inDrops(j.Path)
+	if dropped {
+		st.OutDir = dropResults(cfg.OutputFolder)
+	}
 	start := time.Now()
 	res, err := newRunner(rt, cfg, s.paths, s.logger).Run(ctx, j.Path, st, emit)
 	if err != nil {
 		s.logger.Warn("file failed", "file", j.Path, "err", err)
 	} else {
 		s.logger.Info("file done", "file", j.Path, "seconds", int(time.Since(start).Seconds()), "subtitles", len(res.Subtitles))
+		if dropped {
+			// The copy has done its work; the results are in st.OutDir.
+			if err := os.Remove(j.Path); err != nil {
+				s.logger.Warn("dropped copy not deleted", "file", j.Path, "err", err)
+			}
+			os.Remove(filepath.Dir(j.Path)) // ignore: only an empty folder goes
+		}
 	}
 	return res, err
 }
@@ -339,7 +352,12 @@ func (s *webServer) routes() http.Handler {
 	mux.HandleFunc("/api/jobs", requireJSON(s.addJobs))
 	mux.HandleFunc("/api/jobs/cancel", requireJSON(s.jobAction(s.q.cancelJob)))
 	mux.HandleFunc("/api/jobs/retry", requireJSON(s.jobAction(s.q.retry)))
-	mux.HandleFunc("/api/jobs/clear", requireJSON(func(w http.ResponseWriter, r *http.Request) { s.q.clear(); writeJSON(w, map[string]bool{"ok": true}) }))
+	mux.HandleFunc("/api/jobs/clear", requireJSON(func(w http.ResponseWriter, r *http.Request) {
+		s.q.clear()
+		s.cleanDrops()
+		writeJSON(w, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("/api/upload", s.upload)
 	mux.HandleFunc("/api/analyse", requireJSON(s.analyse))
 	mux.HandleFunc("GET /api/subtitles", s.subtitles)
 	mux.HandleFunc("GET /api/analyse/state", func(w http.ResponseWriter, r *http.Request) {
@@ -368,8 +386,12 @@ func (s *webServer) routes() http.Handler {
 	mux.HandleFunc("/api/update/install", requireJSON(s.updateInstall))
 	mux.HandleFunc("/api/setup", requireJSON(s.startSetup))
 	mux.HandleFunc("/api/show", requireJSON(s.show))
+	mux.HandleFunc("/api/pick", requireJSON(s.pick))
 	mux.HandleFunc("/api/quit", requireJSON(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"ok": true})
+		// Ended on purpose: the console window closes at once, it does not
+		// wait for Enter (main) like after an error.
+		quitByPage.Store(true)
 		go func() { time.Sleep(300 * time.Millisecond); s.quit() }()
 	}))
 	return securityHeaders(mux)
@@ -480,6 +502,7 @@ func (s *webServer) info(w http.ResponseWriter, r *http.Request) {
 		"version": version, "platform": runtime.Platform(), "models": models, "languages": langs,
 		"engine": m.Engine.Version, "ffmpeg": m.FFmpeg.Version,
 		"configFile": s.paths.ConfigFile, "cleanerFile": s.paths.CleanerFile(), "logFile": s.paths.LogFile,
+		"picker": hasPicker(), "extensions": slices.Concat(job.VideoExt, job.AudioExt),
 	})
 }
 

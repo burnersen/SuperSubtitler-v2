@@ -130,7 +130,7 @@ func work(ctx context.Context, cfg config, paths appPaths, opts options, out *ou
 		for _, n := range res.Notes {
 			out.Info(n)
 		}
-		for _, sub := range res.Subtitles {
+		for _, sub := range append(res.Subtitles, res.Texts...) {
 			out.OK(sub)
 		}
 		if res.Video != "" {

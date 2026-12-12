@@ -61,6 +61,7 @@ const App = (() => {
     if (j.opts && j.opts.translate) line.append(h("span", { class: "badge", text: T("in English") }));
     if (j.opts && j.opts.music) line.append(h("span", { class: "badge", text: T("music") }));
     if (j.opts && j.opts.fromSub) line.append(h("span", { class: "badge", text: T("from subtitles") }));
+    if (j.resumed && (j.state === "waiting" || j.state === "running")) line.append(h("span", { class: "badge", text: T("goes on after a restart") }));
     if (j.opts && j.opts.to) line.append(h("span", { class: "badge", text: T("also {langs}", { langs: j.opts.to }) }));
     if (j.state === "running") {
       line.append(h("span", { class: "muted", text: stageText(j, dl) }));
@@ -80,9 +81,9 @@ const App = (() => {
       if (!unknown) bar.firstChild.style.setProperty("width", Math.min(100, Math.max(2, pc)).toFixed(1) + "%");
       li.append(bar);
     }
-    const files = [...(j.subtitles || []), j.video].filter(Boolean);
+    const files = [...(j.subtitles || []), ...(j.texts || []), j.video].filter(Boolean);
     if (files.length && (j.state === "done" || j.state === "skipped")) {
-      li.append(h("ul", { class: "job-results" }, files.map((f) => h("li", {}, icon(f.endsWith(".srt") ? "check" : "film"),
+      li.append(h("ul", { class: "job-results" }, files.map((f) => h("li", {}, icon(/\.(srt|txt)$/.test(f) ? "check" : "film"),
         h("span", { class: "file", text: f.split(/[\\/]/).pop() }),
         h("button", { type: "button", class: "link", text: T("Show"), onclick: () => showIn(f) })))));
     }
@@ -91,8 +92,47 @@ const App = (() => {
     return li;
   }
 
+  // A short sound when a video is done (two tones up) or failed (two
+  // down), and a message of the browser when the page is not in front.
+  let seen = null; // job id -> state at the last look
+  function chime(bad) {
+    try {
+      const c = new AudioContext();
+      (bad ? [440, 330] : [660, 880]).forEach((f, i) => {
+        const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.18;
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.2, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+        o.connect(g).connect(c.destination);
+        o.start(t);
+        o.stop(t + 0.4);
+      });
+      setTimeout(() => c.close(), 1500);
+    } catch (e) { /* no sound on this browser */ }
+  }
+  function tellEnded(s) {
+    const before = seen;
+    seen = new Map(s.jobs.map((j) => [j.id, j.state]));
+    if (!before) return;
+    const ended = s.jobs.filter((j) => (j.state === "done" || j.state === "failed") && ["running", "waiting"].includes(before.get(j.id)));
+    if (!ended.length) return;
+    const bad = ended.find((j) => j.state === "failed");
+    chime(!!bad);
+    if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+      const j = bad || ended[0];
+      const left = s.jobs.filter((x) => x.state === "waiting" || x.state === "running").length;
+      try {
+        new Notification(bad ? T("Not done: {name}", { name: j.name }) : T("Subtitles ready: {name}", { name: j.name }), {
+          body: left ? T("{n} more in the queue", { n: left }) : T("The queue is done."), icon: "/assets/icon.svg", tag: "ssv2-" + j.id,
+        });
+      } catch (e) { /* some browsers allow messages only from a service worker */ }
+    }
+  }
+
   function render(s) {
     last = s;
+    tellEnded(s);
     const missing = s.missing.names.length > 0 && !s.setup.running;
     el("first").hidden = !missing;
     if (missing) {
@@ -182,6 +222,7 @@ const App = (() => {
     try { info = await get("/api/info"); } catch (err) { toast(T(err.msg), true); return; }
     el("footer").textContent = "SuperSubtitler-v2 " + info.version + " · whisper.cpp " + info.engine + " · FFmpeg " + info.ffmpeg + " · " + info.platform;
     const add = () => Browse.open(info);
+    Drop.init(info);
     el("btn-add").addEventListener("click", add);
     el("btn-add-2").addEventListener("click", add);
     el("btn-settings").addEventListener("click", () => Settings.open(info));
@@ -195,7 +236,7 @@ const App = (() => {
     el("btn-setup").addEventListener("click", () => post("/api/setup").then(refresh).catch((err) => toast(T(err.msg), true)));
     el("btn-quit").addEventListener("click", async () => {
       const busy = last && last.jobs.some((j) => j.state === "running" || j.state === "waiting");
-      const ok = await UI.confirmDialog(T("Quit SuperSubtitler-v2?"), busy ? T("A video is being worked on; it stops and has to start again next time.") : T("The page stops working until the program is started again."), T("Quit"), busy);
+      const ok = await UI.confirmDialog(T("Quit SuperSubtitler-v2?"), busy ? T("A video is being worked on; it stops and goes on by itself at the next start.") : T("The page stops working until the program is started again."), T("Quit"), busy);
       if (!ok) return;
       await post("/api/quit").catch(() => {});
       clearTimeout(timer);

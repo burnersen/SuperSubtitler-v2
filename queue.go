@@ -6,11 +6,16 @@ package main
 
 // The queue of the web page: files wait, one is worked on at a time (the
 // speech engine already uses every core), the rest of the list shows what
-// became of the others. The page asks for the list every second.
+// became of the others. The page asks for the list every second. The list
+// is kept in a file (queue.json): after a restart of the program or the
+// computer, what waited or ran goes on by itself.
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -56,6 +61,7 @@ type webJob struct {
 	Lang      string     `json:"lang"`
 	Percent   float64    `json:"percent"`
 	Subtitles []string   `json:"subtitles"`
+	Texts     []string   `json:"texts"`
 	Video     string     `json:"video"`
 	Notes     []string   `json:"notes"`
 	Error     *apiError  `json:"error,omitempty"`
@@ -64,21 +70,93 @@ type webJob struct {
 	Added     time.Time  `json:"added"`
 	Started   time.Time  `json:"started,omitzero"`
 	Ended     time.Time  `json:"ended,omitzero"`
+	Resumed   bool       `json:"resumed,omitempty"` // started again after the program was ended
 
 	cancel context.CancelFunc
 }
+
+// keepFinished is how many finished jobs the file keeps (the newest).
+const keepFinished = 200
 
 type queue struct {
 	mu     sync.Mutex
 	jobs   []*webJob
 	nextID int
 	wake   chan struct{}
+	file   string // queue.json; "" not kept
+	log    *slog.Logger
 	// run works on one file; set by the server.
 	run func(ctx context.Context, j *webJob, emit func(job.Event)) (*job.Result, error)
 }
 
 func newQueue(run func(ctx context.Context, j *webJob, emit func(job.Event)) (*job.Result, error)) *queue {
-	return &queue{wake: make(chan struct{}, 1), run: run}
+	return &queue{wake: make(chan struct{}, 1), run: run, log: slog.New(slog.DiscardHandler)}
+}
+
+// keep reads the queue of the last run from file and keeps it there from
+// now on. A job that ran when the program ended waits again and starts from
+// the beginning.
+func (q *queue) keep(file string, log *slog.Logger) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.file, q.log = file, log
+	data, err := os.ReadFile(file)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			log.Warn("queue not read", "file", file, "err", err)
+		}
+		return
+	}
+	var jobs []*webJob
+	if err := json.Unmarshal(data, &jobs); err != nil {
+		log.Warn("queue not read", "file", file, "err", err)
+		return
+	}
+	waiting := 0
+	for _, j := range jobs {
+		if j.State == jobRunning {
+			j.State, j.Stage, j.Percent, j.Started, j.Resumed = jobWaiting, "", 0, time.Time{}, true
+			j.Opts.Force = true // its first results may be there, half done
+		}
+		if j.State == jobWaiting {
+			waiting++
+		}
+		q.nextID = max(q.nextID, j.ID)
+	}
+	q.jobs = jobs
+	log.Info("queue read", "jobs", len(jobs), "waiting", waiting)
+	q.wakeLocked()
+}
+
+// saveLocked writes the queue to its file. Only the newest finished jobs
+// are kept. A file that cannot be written costs only the list after a
+// restart, so the error goes to the log.
+func (q *queue) saveLocked() {
+	if q.file == "" {
+		return
+	}
+	finished := 0
+	for i := len(q.jobs) - 1; i >= 0; i-- {
+		if j := q.jobs[i]; j.State != jobWaiting && j.State != jobRunning {
+			if finished++; finished > keepFinished {
+				q.jobs = append(q.jobs[:i], q.jobs[i+1:]...)
+			}
+		}
+	}
+	data, err := json.MarshalIndent(q.jobs, "", "  ")
+	if err == nil {
+		err = writeFileAtomic(q.file, data, 0o600)
+	}
+	if err != nil {
+		q.log.Warn("queue not saved", "file", q.file, "err", err)
+	}
+}
+
+func (q *queue) wakeLocked() {
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
 }
 
 // add puts files at the end of the queue. A file that waits or runs already
@@ -99,10 +177,8 @@ func (q *queue) add(paths []string, opts jobOptions, watched bool) int {
 		n++
 	}
 	if n > 0 {
-		select {
-		case q.wake <- struct{}{}:
-		default:
-		}
+		q.saveLocked()
+		q.wakeLocked()
 	}
 	return n
 }
@@ -152,6 +228,7 @@ func (q *queue) cancelJob(id int) bool {
 		switch j.State {
 		case jobWaiting:
 			j.State, j.Ended = jobCancelled, time.Now()
+			q.saveLocked()
 		case jobRunning:
 			if j.cancel != nil {
 				j.cancel()
@@ -193,6 +270,7 @@ func (q *queue) clear() {
 		}
 	}
 	q.jobs = keep
+	q.saveLocked()
 }
 
 // busy tells whether a job waits or runs.
@@ -215,6 +293,7 @@ func (q *queue) next(ctx context.Context) (*webJob, context.Context) {
 			jctx, cancel := context.WithCancel(ctx)
 			j.State, j.Started, j.cancel = jobRunning, time.Now(), cancel
 			j.Stage, j.Percent = job.StagePrepare, 0
+			q.saveLocked()
 			return j, jctx
 		}
 	}
@@ -244,6 +323,10 @@ func (q *queue) work(ctx context.Context) {
 		j.cancel = nil
 		j.Ended = time.Now()
 		switch {
+		case cancelled && ctx.Err() != nil:
+			// The program ends: the job waits in the file and starts
+			// again with the next start.
+			j.State, j.Started, j.Ended, j.Resumed, j.Opts.Force = jobWaiting, time.Time{}, time.Time{}, true, true
 		case cancelled:
 			j.State = jobCancelled
 		case err != nil:
@@ -251,8 +334,9 @@ func (q *queue) work(ctx context.Context) {
 		case res.Skipped:
 			j.State, j.Subtitles = jobSkipped, res.Subtitles
 		default:
-			j.State, j.Subtitles, j.Video, j.Notes, j.Percent = jobDone, res.Subtitles, res.Video, res.Notes, 100
+			j.State, j.Subtitles, j.Texts, j.Video, j.Notes, j.Percent = jobDone, res.Subtitles, res.Texts, res.Video, res.Notes, 100
 		}
+		q.saveLocked()
 		q.mu.Unlock()
 		if ctx.Err() != nil {
 			return

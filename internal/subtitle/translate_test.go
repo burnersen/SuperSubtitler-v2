@@ -76,3 +76,31 @@ func TestASongIsMergedIntoTheSpeech(t *testing.T) {
 		t.Errorf("merged %v", got)
 	}
 }
+
+func TestARecordingIsWrittenAsParagraphs(t *testing.T) {
+	cues := []Cue{
+		{Start: 1.2, End: 3, Lines: []string{"Hello there,", "how are you?"}},
+		{Start: 3.5, End: 5, Lines: []string{"Fine."}},
+		{Start: 3725, End: 3727, Lines: []string{"Later."}},
+	}
+	want := "[0:01] Hello there, how are you? Fine.\n\n[1:02:05] Later.\n"
+	if got := Text(cues); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestALongTalkIsCutIntoParagraphsAtSentences(t *testing.T) {
+	var cues []Cue
+	for i := range 40 {
+		cues = append(cues, Cue{Start: float64(i * 3), End: float64(i*3) + 2.5, Lines: []string{"This is one sentence of a long talk,", "and it goes on."}})
+	}
+	got := Text(cues)
+	if n := strings.Count(got, "\n\n"); n < 2 {
+		t.Fatalf("%d paragraph breaks in a long talk, want some:\n%s", n, got)
+	}
+	for _, p := range strings.Split(got, "\n\n") {
+		if !strings.HasPrefix(p, "[") || !strings.HasSuffix(strings.TrimSpace(p), ".") {
+			t.Errorf("a paragraph starts with its time and ends with a sentence: %q", p)
+		}
+	}
+}

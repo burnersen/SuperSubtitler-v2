@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -317,5 +319,16 @@ func TestAnOlderRunningVersionIsReplaced(t *testing.T) {
 				t.Fatalf("replaced %v, key %q", got, key)
 			}
 		})
+	}
+}
+
+func TestTheFileWindowGivesFullPathsOnly(t *testing.T) {
+	got := pickLines("\ufeffC:\\Videos\\a.mkv\r\n\r\nrelative.mkv\n/home/b/c d.m4a\n")
+	want := []string{"/home/b/c d.m4a"}
+	if runtime.GOOS == "windows" {
+		want = []string{"C:\\Videos\\a.mkv"} // a path without a drive is not a full one there
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

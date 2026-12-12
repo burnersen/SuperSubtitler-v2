@@ -69,6 +69,9 @@ Beim ersten Start werden die Sprach-Engine, FFmpeg und ein Sprachmodell einmal h
 - **Saubere Untertitel:** ein Stillefilter verhindert Erfundenes in Musik und Pausen, ein Reiniger entfernt typische Reste ("Untertitel von …"). Die Liste ist eine Textdatei zum Erweitern.
 - **MKV oder MP4:** eine Kopie des Videos mit allen Spuren und den neuen Untertiteln, mit gesetzter Sprache. Oder nur die `.srt`-Dateien.
 - **Überwachter Ordner:** jedes Video, das in einem Ordner deiner Wahl landet, bekommt von selbst Untertitel.
+- **Auch Aufnahmen:** alles mit Ton geht, nicht nur Videos: Sprachmemos vom Handy (`.m4a`), `.mp3`, `.wav`, `.flac`, `.ogg`, `.opus`, `.aiff`, `.caf`, `.amr` und mehr. Eine Aufnahme bekommt ihre `.srt` und eine `.txt` mit dem reinen Text in Absätzen, jeder mit der Zeit, zu der er beginnt.
+- **Dateien wählen, wie du willst:** das Dateifenster deines Systems (Windows Explorer, das Dateifenster des Linux-Desktops) mit mehreren Dateien auf einmal, die Ordnerliste der Seite, oder Dateien und Ordner aus dem Dateimanager auf die Seite ziehen. Hereingezogene Dateien werden erst zum Programm kopiert (der Browser verrät nicht, wo sie liegen); ihre Ergebnisse kommen in den Ergebnis-Ordner der Einstellungen, sonst nach `Dokumente/SuperSubtitler-v2`.
+- **Die Warteschlange geht weiter:** nach einem Neustart des Programms oder des Computers machen die wartenden Videos von selbst weiter. Ein Ton (und eine Meldung des Browsers, wenn die Seite im Hintergrund ist) sagt, wenn ein Video fertig ist.
 - **Prozessor oder Grafikkarte:** läuft auf jedem Prozessor; jede Grafikkarte mit Vulkan-Treiber (NVIDIA, AMD, Intel) macht es viel schneller.
 - **Deine Dateien sind sicher:** das Video wird nie verändert, Ergebnisse landen daneben. Nichts wird hochgeladen, die Seite läuft nur auf diesem Rechner.
 
