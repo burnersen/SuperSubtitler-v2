@@ -160,7 +160,7 @@ func collectFiles(args []string) (files, problems []string) {
 			continue
 		}
 		var inDir []string
-		_ = filepath.WalkDir(a, func(p string, d fs.DirEntry, err error) error {
+		_ = filepath.WalkDir(a, func(p string, d fs.DirEntry, err error) error { // ignore: the callback skips what it cannot read
 			if err == nil && !d.IsDir() && job.Takes(p) {
 				inDir = append(inDir, p)
 			}

@@ -13,7 +13,7 @@ import (
 
 func guardedMux(t *testing.T) (*webGuard, http.Handler) {
 	t.Helper()
-	g, err := newWebGuard("kittemplate", 8765)
+	g, err := newWebGuard("ssv2", 8765)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestGuardKeyInAddressBecomesCookie(t *testing.T) {
 		t.Fatalf("want a redirect to the bare address, got %d %q", w.Code, w.Header().Get("Location"))
 	}
 	cookies := w.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "kittemplate_8765" || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
+	if len(cookies) != 1 || cookies[0].Name != "ssv2_8765" || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
 		t.Fatalf("cookie: %+v", cookies)
 	}
 	if w := call(h, "GET", "/", "127.0.0.1:8765", cookies[0], ""); w.Code != http.StatusOK {

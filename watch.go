@@ -68,7 +68,7 @@ func (w *watcher) scan() {
 	now := w.now()
 	present := map[string]bool{}
 	var ready []string
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error { // ignore: the callback skips what it cannot read
 		if err != nil {
 			return nil // ignore: an unreadable subfolder is tried again next time
 		}

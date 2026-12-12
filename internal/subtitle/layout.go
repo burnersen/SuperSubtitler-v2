@@ -20,7 +20,7 @@ func startsWithSpace(s string) bool {
 	return unicode.IsSpace(r)
 }
 
-// gluedScript: writing systems without spaces between words — Chinese,
+// gluedScript: writing systems without spaces between words: Chinese,
 // Japanese, Thai, Lao, Khmer, Myanmar. Their words are joined as they are;
 // a space between them only where the engine itself put one (in Chinese
 // subtitles a space stands for a short pause).
@@ -163,7 +163,7 @@ func lastMark(word string) string {
 const dialoguePrefix = "- "
 
 // mergeDialogue puts two short exchanges of different speakers into one
-// subtitle, one "- " line each — the usual way (Netflix and others) to show a
+// subtitle, one "- " line each, the usual way (Netflix and others) to show a
 // quick back-and-forth that would otherwise flash by as two tiny subtitles.
 // Only when each is everything that voice says at that point (not the tail or
 // start of a longer speech, which would read as a cut-off sentence), both fit

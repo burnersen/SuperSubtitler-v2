@@ -79,8 +79,8 @@ jobs:
         run: |
           ./SuperSubtitler-v2.exe -version
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./SuperSubtitler-v2.exe
-          if ($LASTEXITCODE -ne 2) { Write-Host "::error::no arguments must end with exit code 2"; exit 1 }
+          ./SuperSubtitler-v2.exe -nowait -nonsense
+          if ($LASTEXITCODE -ne 2) { Write-Host "::error::an unknown flag must end with exit code 2"; exit 1 }
           exit 0
       # A test build to try out, from the run's summary page. Not a release:
       # unsigned and without a version number.

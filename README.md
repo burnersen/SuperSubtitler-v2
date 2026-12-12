@@ -13,9 +13,7 @@
 [![License: GPLv3](https://img.shields.io/badge/License-GPLv3-blue)](#license)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/burnersen)
 
-**[⬇️ Download the latest release](https://github.com/burnersen/SuperSubtitler-v2/releases/latest)** · **[🌐 Website](https://tech.burnersen.de/en/tools/supersubtitler-v2-en/)** · **[☕ Buy me a coffee](https://ko-fi.com/burnersen)**
-
-<sub>🇩🇪 Auf Deutsch: [tech.burnersen.de/tools/supersubtitler-v2](https://tech.burnersen.de/tools/supersubtitler-v2/)</sub>
+**[⬇️ Download the latest release](https://github.com/burnersen/SuperSubtitler-v2/releases/latest)** · **[☕ Buy me a coffee](https://ko-fi.com/burnersen)**
 
 *Free for everyone, at home or at work. Open source under the [GPLv3](#license).*
 
@@ -31,27 +29,57 @@
 
 ## ⚡ 30 seconds, no manual
 
-1. Download `SuperSubtitler-v2.exe` from the [latest release](https://github.com/burnersen/SuperSubtitler-v2/releases/latest), a single file with nothing to install.
-2. Drag a file onto it, or run it in a terminal:
-   ```
-   SuperSubtitler-v2.exe "D:\Photos\holiday.jpg"
-   ```
-3. Done. You get `film.<lang>.srt` and `film.subbed.mkv` next to the video.
+1. Download the file for your computer from the [latest release](https://github.com/burnersen/SuperSubtitler-v2/releases/latest): `SuperSubtitler-v2.exe` for Windows, `supersubtitler-v2-linux-x86_64` for Linux. One file, nothing to install.
+2. Start it. Your browser opens its page. Click **Add videos**, pick videos or whole folders, **Start**.
+3. Done. You get `film.en.srt` (one per language spoken) and `film.subbed.mkv` with the subtitles inside, next to the video.
+
+The first start downloads the speech engine, FFmpeg and a speech model once (about 750 MB), from the tested copies in this repository. After that it works without the internet.
 
 ## ✨ What it does
 
-- **First point:** what the user gets, not how it works.
-- **Second point.**
-- **Your files are safe:** what the tool never does (overwrite, delete, upload).
+- **Every audio track, every language:** it listens to each track, finds out which language is spoken there (also when the file says otherwise) and writes subtitles for the best track of every language. Commentary and audio description tracks are left out by themselves.
+- **Finds the voices:** in 5.1 and 7.1 sound the voices sit on the centre channel; it takes that one. When the channels were mixed up, it hears them one by one and takes the one with the voices.
+- **Clean subtitles:** a silence filter keeps it from making things up in music and pauses, and a cleaner removes the usual leftovers ("Subtitles by …", "Thanks for watching"). The list is a text file you can extend.
+- **Subtitles as they should be:** at most 42 characters per line, two lines, readable speed, no flicker, timed to the words. All of it can be set.
+- **MKV or MP4:** a copy of the video with every track kept and the new subtitles inside, with their language set. Or only the `.srt` files.
+- **Watched folder:** every video that lands in a folder you choose gets subtitles by itself.
+- **English subtitles for anything:** it can translate any spoken language into English subtitles.
+- **Processor or graphics card:** runs on any processor; any graphics card with a Vulkan driver (NVIDIA, AMD, Intel) makes it much faster.
+- **Your files are safe:** the video is never changed; results are written next to it. Nothing is uploaded anywhere, the page runs on this computer only.
 
-## 🚀 Usage
+## 🖥️ The page
+
+Start the program and its page opens in your browser: a queue with the progress of every video, a folder browser of this computer, the choice of audio tracks, every setting with its explanation, in German or English. Under **Appearance** you choose the size of the page, light, dark or black, an accent colour and the corners.
+
+The page listens on `127.0.0.1` only, never on the network, and only the browser tab the program opened may use it.
+
+**On a server**, use it like at home: sign in with remote desktop (for example xrdp), run `supersubtitler-v2-linux-x86_64 install` once, and start it from the start menu. Without a desktop, use the command line below, or reach the page through an SSH tunnel: `ssh -L 47830:127.0.0.1:47830 your-server`.
+
+It runs well next to other programs on the same computer: its own port (47830, changeable) and its own folders.
+
+## 🚀 Command line
 
 ```
-SuperSubtitler-v2 [flags] FILE...
+SuperSubtitler-v2                     the page (also: serve)
+SuperSubtitler-v2 [flags] FILE|FOLDER...
+SuperSubtitler-v2 setup               download everything now (then it works offline)
+SuperSubtitler-v2 install             into the start menu (for your user, no admin)
+SuperSubtitler-v2 uninstall           out again (settings and models stay)
 ```
 
 | Flag | What it does |
 |---|---|
+| `-lang:de` | The language spoken (skips the detection) |
+| `-translate` | Subtitles in English, whatever is spoken |
+| `-track:1,3` | Only these audio tracks (counted from 1) |
+| `-channel:2` | Only this channel of the track (counted from 0) |
+| `-model:best` | `fast`, `balanced` (default) or `best` |
+| `-mp4`, `-mkv` | The format of the video with subtitles |
+| `-srtonly` | Only the `.srt` files |
+| `-out:FOLDER` | Results into this folder |
+| `-force` | Again, even when subtitles are there |
+| `-cpu` | The processor only, no graphics card |
+| `-nowait` | No "press Enter" at the end (scripts) |
 | `-version` | Print the version and exit |
 | `-debug` | Write more details to the log file |
 
@@ -64,27 +92,65 @@ SuperSubtitler-v2 [flags] FILE...
 | `2` | Wrong call (unknown flag, no file given) |
 | `3` | Stopped by the user (Ctrl+C) |
 
+## 🧠 Speech models
+
+| Setting | Model | Size | |
+|---|---|---|---|
+| `fast` | whisper small | 190 MB | quick, good for clear speech |
+| `balanced` | whisper large-v3-turbo | 574 MB | the default: nearly as good as the best, much faster |
+| `best` | whisper large-v3 | 1.1 GB | the most accurate; also the one that translates into English |
+
+Every file the program downloads (engine, FFmpeg, models) is pinned in [`internal/runtime/runtime.json`](internal/runtime/runtime.json) with its size and SHA-256 and comes from the release [`runtime`](https://github.com/burnersen/SuperSubtitler-v2/releases/tag/runtime) of this repository first, from its original source second. You can also put the files into `runtime/downloads` yourself (offline computers). With `newestFiles=true` it takes the newest versions from their original sources instead.
+
 ## ⚙️ Settings
 
-On its first start SuperSubtitler-v2 writes a settings file with every setting, its default and a comment. Change a value, save, start again. A value that is not valid is reported and its default is used; your line stays as you wrote it. When a new version brings new settings, each one is added at its place in the file, next to the settings it belongs with; your own lines stay as they are, and the old file is kept next to it as `.bak`.
+The page has every setting under **Settings**. They are kept in a settings file, which the command line reads too: every setting with its default and a comment. A value that is not valid is reported and its default is used. When a new version brings new settings, each one is added at its place in the file; your own lines stay as they are, and the old file is kept next to it as `.bak`.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `showSize` | `true` | Show the file size next to the checksum |
-| `maxFileSizeMB` | `0` | Skip larger files (`0` = no limit) |
+| `uiLanguage` | `auto` | Language of the web page and messages: auto (the system's), en or de. |
+| `model` | `balanced` | Speech model: fast (small, 190 MB), balanced (large-v3-turbo, 574 MB) or best (large-v3, 1.1 GB, also translates into English). Or the path of an own ggml model file. |
+| `gpu` | `true` | Use a graphics card when there is one (any card with a Vulkan driver: NVIDIA, AMD, Intel). false: the processor only. |
+| `threads` | `0` | Processor cores for the speech engine (0 = all of them, 1 to 256). |
+| `container` | `mkv` | The video with subtitles: mkv (keeps every track) or mp4 (plays on more TVs and phones; becomes mkv when a track does not fit, with the reason). |
+| `srtOnly` | `false` | true: only the .srt files, no video with the subtitles inside. |
+| `outputFolder` | `` | Folder for the results. Empty: next to the video. |
+| `watchFolder` | `` | Watched folder: every video that lands there (also in folders inside it) gets subtitles by itself while the program runs. Empty: off. |
+| `silenceFilter` | `true` | Silence filter: subtitles only while someone speaks, nothing made up in music or silence (true or false). |
+| `silenceThreshold` | `0.5` | How sure the silence filter must be that it hears speech (0.1 to 0.9; lower finds quiet speech, higher ignores more noise). |
+| `silencePadMs` | `200` | Milliseconds of sound kept before and after speech (0 to 2000). |
+| `beamSize` | `5` | How many guesses the engine weighs per word (1 to 10; more is a little better and slower). |
+| `prompt` | `` | Words the engine should know: names, places, terms (optional). |
+| `maxCharsPerLine` | `42` | Longest line of a subtitle in characters (20 to 80). |
+| `maxLines` | `2` | Lines per subtitle (1 to 3). |
+| `maxCharsPerSecond` | `17` | Reading speed: characters per second at most (5 to 40); a subtitle stays longer when it is faster. |
+| `minDurationMs` | `833` | Shortest time a subtitle is shown, in milliseconds (200 to 5000). |
+| `maxDurationMs` | `7000` | Longest time a subtitle is shown, in milliseconds (1000 to 20000). |
+| `minGapMs` | `83` | Pause between two subtitles against flicker, in milliseconds (0 to 1000). |
+| `newSubtitleAfterMs` | `500` | A pause in speech this long starts a new subtitle, in milliseconds (100 to 5000). |
+| `port` | `47830` | Port of the web page on this computer (1024 to 65535). It listens on 127.0.0.1 only, never on the network. |
+| `openBrowser` | `true` | Open the web page in the browser when the program starts (true or false). |
+| `checkFiles` | `true` | Use downloaded and hand-placed files only when size and SHA-256 match the built-in list (true). false: take any file of the right name, for own versions. |
+| `newestFiles` | `false` | true: download the newest FFmpeg and speech models from their original source instead of the tested, pinned ones (not checked). |
+| `enginePath` | `` | Path of an own ssv2-engine. Empty: the built-in one. |
+| `ffmpegPath` | `` | Path of an own ffmpeg (ffprobe next to it), or system for the one installed on this computer. Empty: the built-in one. |
 
 ## 📁 Where its files live
 
 | What | Windows | Linux |
 |---|---|---|
 | Settings | `%APPDATA%\SuperSubtitler-v2\SuperSubtitler-v2.ini` | `~/.config/supersubtitler-v2/supersubtitler-v2.ini` |
+| Cleaner list | `cleaner.txt` next to the settings | `cleaner.txt` next to the settings |
+| Engine, FFmpeg, models | `%LOCALAPPDATA%\SuperSubtitler-v2\runtime` | `~/.local/state/supersubtitler-v2/runtime` |
 | Log | `%LOCALAPPDATA%\SuperSubtitler-v2\logs\supersubtitler-v2.log` | `~/.local/state/supersubtitler-v2/supersubtitler-v2.log` |
 
 **Portable:** put an empty file `portable.txt` next to the exe, and everything stays in that folder. The log never grows past 2 MB; three older parts are kept.
 
 ## 💻 Requirements
 
-Windows 10 or 11 (x64 or ARM64), or Linux (x86_64 or ARM64). Nothing else.
+Windows 10 or 11 (x64 or ARM64), or Linux (x86_64 or ARM64) with glibc 2.35 or newer (Ubuntu 22.04, Debian 12 and later). A browser for the page. Nothing else: no Python, no installed FFmpeg.
+
+A graphics card is optional. Any card with a Vulkan driver is used by itself (NVIDIA, AMD, Intel; on Linux the package of your driver usually brings it). Without one, the processor does the work, only slower.
 
 <a id="smartscreen"></a>
 **Windows SmartScreen** may warn because the files are not digitally signed yet. Choose "More info", then "Run anyway". Every release is built by GitHub Actions from this repository, never on a private PC, and `SHA256SUMS.txt` in the release lists the checksum of every file.
@@ -98,11 +164,13 @@ go test ./...
 go build -o SuperSubtitler-v2.exe .
 ```
 
-A local build calls itself version `dev`; releases get their version from the tag.
+A local build calls itself version `dev`; releases get their version from the tag. The speech engine (`engine/`, a small driver around [whisper.cpp](https://github.com/ggml-org/whisper.cpp)) is built by the workflow [Engine](.github/workflows/engine.yml) for all four systems.
 
 ## 📜 License
 
 GPL-3.0-only, see [LICENSE](LICENSE). Free to use, at home and at work.
+
+It downloads and uses: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT), the Whisper models of OpenAI (MIT) in the ggml format, the [Silero VAD](https://github.com/snakers4/silero-vad) model (MIT) and [FFmpeg](https://ffmpeg.org) (GPL builds by [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and [BtbN](https://github.com/BtbN/FFmpeg-Builds)).
 
 ## 💬 Feedback
 

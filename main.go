@@ -216,7 +216,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 		// The flag package has already printed the problem and the usage.
 		return opts, usageError("")
 	}
-	_ = auto // always on
+	_ = auto // ignore: -auto of SuperSubtitler is always on here
 	opts.files = fs.Args()
 	if *mp4 && *mkv {
 		return opts, usageError("-mp4 and -mkv together: choose one")
