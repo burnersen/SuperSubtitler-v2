@@ -78,6 +78,9 @@ jobs:
         working-directory: whisper.cpp
         run: |
           set -euo pipefail
+          # GCC 11 of 22.04 does not know the newest ARM levels (armv9.2-a).
+          sudo apt-get install -y -q gcc-12 g++-12 >/dev/null
+          export CC=gcc-12 CXX=g++-12
           cmake -B build -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_RPATH='$ORIGIN' -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
             -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
@@ -151,6 +154,8 @@ jobs:
           cmake --build build --config Release -j $env:NUMBER_OF_PROCESSORS
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-ChildItem build/bin/Release
+      # ggml has no CPU variants for Windows on ARM: one build for every
+      # ARM64 Windows PC (Snapdragon 8cx and newer all have dotprod and fp16).
       - name: build (ARM64, clang)
         if: matrix.arch == 'arm64'
         working-directory: whisper.cpp
@@ -158,7 +163,7 @@ jobs:
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64_arm64
           cmake -S . -B build -G "Ninja Multi-Config" -D CMAKE_TOOLCHAIN_FILE=cmake/arm64-windows-llvm.cmake ^
-            -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON ^
+            -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 ^
             -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF || exit /b 1
           cmake --build build --config Release -j %NUMBER_OF_PROCESSORS% || exit /b 1
           dir build\bin\Release

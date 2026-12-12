@@ -11,33 +11,16 @@ import (
 	"io/fs"
 	"log/slog"
 	"runtime/debug"
+
+	"github.com/burnersen/SuperSubtitler-v2/internal/userr"
 )
 
-// UserError is an error the user can act on.
-//
-//	Msg  what happened, in plain words ("Cannot read photo.jpg")
-//	Hint what the user can do about it ("Check that the file exists.")
-//	Err  the technical cause: goes to the log and stays reachable for
-//	     errors.Is and errors.As, but is never the headline on screen
-type UserError struct {
-	Msg  string
-	Hint string
-	Err  error
-}
-
-func (e *UserError) Error() string {
-	if e.Err == nil {
-		return e.Msg
-	}
-	return e.Msg + ": " + e.Err.Error()
-}
-
-func (e *UserError) Unwrap() error { return e.Err }
+// UserError is an error the user can act on (internal/userr): Msg what
+// happened, Hint what to do, Err the technical cause for the log.
+type UserError = userr.Error
 
 // userError wraps err with a message and a hint for the user.
-func userError(err error, msg, hint string) error {
-	return &UserError{Msg: msg, Hint: hint, Err: err}
-}
+func userError(err error, msg, hint string) error { return userr.New(err, msg, hint) }
 
 // usageError marks a wrong call (exit code 2). The text may be empty when the
 // flag package has already explained the problem.
