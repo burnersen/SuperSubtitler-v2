@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 // The settings page: built from the table of the program (config.go), so
-// every setting of the file is here, with its explanation. Saving writes
-// the same settings file the command line reads.
+// every setting of the file is here. Saving writes the same settings file
+// the command line reads. Most settings are clicked or slid, not typed:
+// switches, buttons, sliders with words at their ends, folders chosen in
+// the file window, and a live example of a subtitle for its layout.
 "use strict";
 
 const Settings = (() => {
@@ -17,22 +19,194 @@ const Settings = (() => {
     mkv: "MKV (keeps every track)", mp4: "MP4 (plays everywhere)",
     all: "Keep all", new: "Only the new ones",
   };
-
-  // Settings that are clicked instead of typed (pick.js).
-  const PICK = {
-    translateTo: (info, v, set) => Pick.langs(info, { value: v, onChange: set }),
-    keepSubtitles: (info, v, set) => Pick.keep(info, { value: v, onChange: set }),
+  // Labels on the page where the one of the settings file has a unit in it.
+  const LABEL = {
+    silencePadMs: "Sound around speech", minDurationMs: "Shortest showing time", maxDurationMs: "Longest showing time",
+    minGapMs: "Pause between subtitles", newSubtitleAfterMs: "New subtitle after a pause of", maxCharsPerSecond: "Reading speed",
+    beamSize: "Care per word", silenceThreshold: "Speech detection",
   };
+  // Short explanations for the page (the settings file keeps the long ones).
+  const HINT = {
+    model: "Bigger understands more and is slower. Best also translates into English.",
+    gpu: "Any graphics card with a Vulkan driver (NVIDIA, AMD, Intel). Off: the processor only.",
+    threads: "How many processor cores the speech engine uses.",
+    container: "MKV keeps every track. MP4 plays on more TVs and phones (becomes MKV when a track does not fit).",
+    srtOnly: "Only the .srt files, no video with the subtitles inside.",
+    keepSubtitles: "Which subtitle tracks the new video gets. Audio tracks always stay.",
+    translateTo: "Translated from what is spoken (MADLAD-400, 1.8 GB, downloaded once). A language spoken in the file is not translated.",
+    outputFolder: "Empty: next to the video.",
+    watchFolder: "Every video that lands there gets subtitles by itself while the program runs. Empty: off.",
+    silenceFilter: "Subtitles only while someone speaks, nothing made up in music or silence.",
+    silencePadMs: "Sound kept before and after speech.",
+    otherLanguages: "An English song in a German film is written down and translated into German.",
+    beamSize: "More care is a little better and slower.",
+    prompt: "Names, places and terms, so they are written right. Type one and press Enter.",
+    maxCharsPerSecond: "A subtitle stays longer when it would be read faster.",
+    minGapMs: "A short gap between two subtitles against flicker.",
+    newSubtitleAfterMs: "A pause in speech this long starts a new subtitle.",
+    port: "Only on this computer (127.0.0.1), never on the network. Counts from the next start.",
+    openBrowser: "Opens the page when the program starts.",
+    checkFiles: "Use downloaded files only when size and SHA-256 match the tested list. Off: any file of the right name.",
+    newestFiles: "The newest FFmpeg and speech models from their original source instead of the tested ones (not checked).",
+    enginePath: "Empty: the built-in one.",
+    ffmpegPath: "Empty: the built-in one. system: the one installed on this computer.",
+  };
+  const EXPERT = ["checkFiles", "newestFiles", "enginePath", "ffmpegPath"];
+  const LAYOUT = ["maxCharsPerLine", "maxLines", "maxCharsPerSecond", "minDurationMs", "maxDurationMs", "minGapMs", "newSubtitleAfterMs"];
+  const PRESETS = [
+    ["Standard (like Netflix)", { maxCharsPerLine: "42", maxLines: "2", maxCharsPerSecond: "17", minDurationMs: "833", maxDurationMs: "7000", minGapMs: "83", newSubtitleAfterMs: "500" }],
+    ["Big and calm", { maxCharsPerLine: "36", maxLines: "2", maxCharsPerSecond: "13", minDurationMs: "1200", maxDurationMs: "8000", minGapMs: "120", newSubtitleAfterMs: "700" }],
+    ["Short and snappy", { maxCharsPerLine: "32", maxLines: "1", maxCharsPerSecond: "20", minDurationMs: "600", maxDurationMs: "4000", minGapMs: "83", newSubtitleAfterMs: "400" }],
+  ];
+
+  const num = (v, digits = 0) => Number(v).toLocaleString(I18N.lang(), { maximumFractionDigits: digits });
+  const secs = (ms) => num(ms / 1000, 2) + " s";
+
+  // slider: a range with its value in words and words at both ends.
+  function slider(value, { min, max, step, show, left, right }, onChange) {
+    const input = h("input", { type: "range", min, max, step, value });
+    const out = h("span", { class: "slider-value", text: show(value) });
+    input.addEventListener("input", () => { out.textContent = show(input.value); onChange(input.value); });
+    return h("div", { class: "slider" }, h("div", { class: "slider-row" }, input, out),
+      left || right ? h("div", { class: "slider-ends" }, h("span", { text: left ? T(left) : "" }), h("span", { text: right ? T(right) : "" })) : null);
+  }
+
+  // tags: words as cards; typed one at a time, removed with their x.
+  function tags(value, onChange) {
+    const words = value.split(",").map((w) => w.trim()).filter(Boolean);
+    const box = h("div", { class: "chips tags" });
+    const input = h("input", { type: "text", class: "tag-input", placeholder: T("Add a word …"), spellcheck: "false" });
+    function paint() {
+      box.replaceChildren(...words.map((w, i) => h("span", { class: "chip on" }, w,
+        h("button", { type: "button", class: "tag-x", "aria-label": T("Remove"), text: "×", onclick: () => { words.splice(i, 1); paint(); changed(); } }))), input);
+    }
+    const changed = () => onChange(words.join(", "));
+    const take = () => {
+      for (const w of input.value.split(",").map((x) => x.trim()).filter(Boolean)) if (!words.includes(w)) words.push(w);
+      input.value = "";
+      paint();
+      changed();
+      input.focus();
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === ",") { e.preventDefault(); take(); }
+      if (e.key === "Backspace" && !input.value && words.length) { words.pop(); paint(); changed(); input.focus(); }
+    });
+    input.addEventListener("blur", () => { if (input.value.trim()) take(); });
+    paint();
+    return box;
+  }
+
+  // place: a folder or file, typed or chosen in the file window.
+  function place(info, value, folder, onChange) {
+    const input = h("input", { type: "text", value, spellcheck: "false", placeholder: T(folder ? "No folder" : "Built-in") });
+    input.addEventListener("input", () => onChange(input.value.trim()));
+    const choose = h("button", { type: "button", class: "ghost", text: T(folder ? "Choose …" : "Choose file …"), hidden: !info.picker });
+    choose.addEventListener("click", async () => {
+      try {
+        const r = await post("/api/pick", { folder, dir: input.value.trim(), title: T(folder ? "Choose a folder" : "Choose a file") });
+        if (r.paths.length) { input.value = r.paths[0]; onChange(r.paths[0]); }
+      } catch (err) { toast(T(err.msg), true); }
+    });
+    const clear = h("button", { type: "button", class: "ghost", text: T("Empty"), onclick: () => { input.value = ""; onChange(""); } });
+    return h("div", { class: "pathbar" }, input, choose, clear);
+  }
+
+  // control builds what a setting is changed with, at value.
+  function control(info, s, value, onChange) {
+    const set = (v) => onChange(String(v));
+    switch (s.key) {
+      case "translateTo": return Pick.langs(info, { value, onChange: set });
+      case "keepSubtitles": return Pick.keep(info, { value, onChange: set });
+      case "prompt": return tags(value, set);
+      case "outputFolder": case "watchFolder": return place(info, value, true, set);
+      case "enginePath": case "ffmpegPath": return place(info, value, false, set);
+      case "port": {
+        const input = h("input", { type: "number", min: 1024, max: 65535, value, class: "short" });
+        input.addEventListener("input", () => set(input.value));
+        return input;
+      }
+      case "threads": {
+        const most = Math.max(2, navigator.hardwareConcurrency || 8);
+        return slider(value, { min: 0, max: Math.max(most, Number(value)), step: 1, show: (v) => (Number(v) === 0 ? T("All") : T("{n} cores", { n: v })), left: "All", right: T("{n} cores", { n: most }) }, set);
+      }
+      case "silenceThreshold":
+        return slider(value, { min: 0.1, max: 0.9, step: 0.05, show: (v) => (v <= 0.3 ? T("sensitive") : v >= 0.7 ? T("strict") : T("balanced")) + " · " + num(v, 2), left: "Finds quiet speech too", right: "Ignores more noise" }, set);
+      case "silencePadMs": return slider(value, { min: 0, max: 2000, step: 50, show: secs, left: "Close to the words", right: "More sound around" }, set);
+      case "beamSize": {
+        const items = [["1", "Quick"], ["3", "Normal"], ["5", "Careful"], ["8", "Very careful"]].map(([v, l]) => ({ value: v, label: T(l) }));
+        if (!items.some((i) => i.value === value)) items.push({ value, label: value });
+        return Pick.chips(items, { value: [value], onChange: ([v]) => set(v) });
+      }
+      case "maxLines": return Pick.chips(["1", "2", "3"].map((v) => ({ value: v, label: v })), { value: [value], onChange: ([v]) => set(v) });
+      case "maxCharsPerLine": return slider(value, { min: 20, max: 80, step: 1, show: (v) => T("{n} characters", { n: v }), left: "Narrow", right: "Wide" }, set);
+      case "maxCharsPerSecond": return slider(value, { min: 5, max: 40, step: 1, show: (v) => T("{n} characters a second", { n: num(v, 1) }), left: "For slow readers", right: "For fast readers" }, set);
+      case "minDurationMs": return slider(value, { min: 200, max: 5000, step: 50, show: secs }, set);
+      case "maxDurationMs": return slider(value, { min: 1000, max: 20000, step: 250, show: secs }, set);
+      case "minGapMs": return slider(value, { min: 0, max: 1000, step: 10, show: secs }, set);
+      case "newSubtitleAfterMs": return slider(value, { min: 100, max: 5000, step: 50, show: secs }, set);
+    }
+    if (s.bool) {
+      const input = h("input", { type: "checkbox", class: "switch", role: "switch", checked: value === "true" || undefined });
+      input.addEventListener("change", () => set(input.checked ? "true" : "false"));
+      return input;
+    }
+    if (s.choices) {
+      const items = s.choices.map((c) => ({ value: c, label: CHOICES[c] ? T(CHOICES[c]) : c }));
+      if (!s.choices.includes(value)) items.push({ value, label: s.key === "model" ? T("Own model file") : value });
+      return Pick.chips(items, { value: [value], onChange: ([v]) => set(v) });
+    }
+    const input = h("input", { type: "text", value, spellcheck: "false" });
+    input.addEventListener("input", () => set(input.value));
+    return input;
+  }
+
+  // preview shows a made-up subtitle as the layout settings would show it.
+  const SAMPLE = {
+    en: "I asked you to say it again, and I will keep on asking until you finally tell me the whole truth about that night.",
+    de: "Ich habe dich gebeten, es noch einmal zu sagen, und ich frage weiter, bis du mir endlich die ganze Wahrheit über diese Nacht erzählst.",
+  };
+  function cut(text, width, lines) {
+    const out = [[]];
+    let len = 0;
+    for (const w of text.split(" ")) {
+      if (len && len + 1 + w.length > width) {
+        if (out.length === lines) return { shown: out.map((l) => l.join(" ")), rest: true };
+        out.push([]);
+        len = 0;
+      }
+      out[out.length - 1].push(w);
+      len += (len ? 1 : 0) + w.length;
+    }
+    return { shown: out.map((l) => l.join(" ")), rest: false };
+  }
+  function preview(values) {
+    const box = h("div", { class: "sub-preview" });
+    function paint() {
+      if (LAYOUT.some((k) => values[k] === undefined)) return;
+      const v = Object.fromEntries(LAYOUT.map((k) => [k, Number(values[k])]));
+      const { shown, rest } = cut(SAMPLE[I18N.lang() === "de" ? "de" : "en"], v.maxCharsPerLine, v.maxLines);
+      const chars = shown.join(" ").length;
+      const ms = Math.min(v.maxDurationMs, Math.max(v.minDurationMs, (chars / v.maxCharsPerSecond) * 1000));
+      box.replaceChildren(
+        h("div", { class: "sub-screen" }, h("div", { class: "sub-lines" }, shown.map((l) => h("span", { text: l })))),
+        h("p", { class: "hint", text: T("Stays at least {s} on the screen", { s: secs(Math.round(ms)) }) + (rest ? " · " + T("the rest comes in the next subtitle") : "") }));
+    }
+    paint();
+    box.paint = paint;
+    return box;
+  }
 
   async function open(info) {
     let data;
     try { data = await get("/api/settings"); } catch (err) { toast(T(err.msg), true); return; }
     const values = {};
-    const controls = {};
     const pages = {};
+    const fields = {}; // key -> rebuild(value)
     const tabs = h("div", { class: "tabs", role: "tablist" });
     const body = h("div", { class: "settings-body" });
     const errBox = errorBox(null);
+    const byKey = Object.fromEntries(data.settings.map((s) => [s.key, s]));
 
     for (const [g, name] of GROUPS) {
       pages[g] = h("div", { hidden: true });
@@ -47,43 +221,50 @@ const Settings = (() => {
       tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.group === g));
     }
 
+    // The layout page starts with ready layouts and the example.
+    const look = preview(values);
+    const presets = Pick.chips(PRESETS.map(([name]) => ({ value: name, label: T(name) })), {
+      value: [], onChange: ([name]) => {
+        const p = PRESETS.find(([n]) => n === name);
+        if (p) for (const [k, v] of Object.entries(p[1])) fields[k](v);
+        look.paint();
+      },
+    });
+    const markPreset = () => {
+      const p = PRESETS.find(([, vals]) => Object.entries(vals).every(([k, v]) => Number(values[k]) === Number(v)));
+      presets.set(p ? [p[0]] : []);
+    };
+    pages.layout.append(h("div", { class: "setting" }, h("div", { class: "field" }, h("span", { text: T("Ready layouts") }), presets)), look);
+    const expert = h("details", { class: "expert" }, h("summary", { text: T("For experts") }));
+
     for (const s of data.settings) {
       values[s.key] = s.value;
-      let control;
-      const def = h("span", { class: "default", text: " · " + T("standard: {v}", { v: s.default === "" ? T("empty") : (CHOICES[s.default] ? T(CHOICES[s.default]) : s.default) }) });
-      if (s.bool) {
-        control = h("input", { type: "checkbox", checked: s.value === "true" || undefined });
-        control.addEventListener("change", () => { values[s.key] = control.checked ? "true" : "false"; });
-        pages[s.group].append(h("div", { class: "setting" },
-          h("label", { class: "check" }, control, h("span", {}, T(s.label), h("span", { class: "hint", text: T(s.comment) })))));
-      } else {
-        if (PICK[s.key] && info) {
-          control = PICK[s.key](info, s.value, (v) => { values[s.key] = v; });
-          pages[s.group].append(h("div", { class: "setting" },
-            h("div", { class: "field" }, h("span", {}, T(s.label), def), control, h("span", { class: "hint", text: T(s.comment) }))));
-          controls[s.key] = control;
-          continue;
-        }
-        if (s.choices && s.choices.length <= 4) {
-          control = Pick.chips(s.choices.map((c) => ({ value: c, label: CHOICES[c] ? T(CHOICES[c]) : c })), { value: [s.value], onChange: ([v]) => { values[s.key] = v; } });
-          pages[s.group].append(h("div", { class: "setting" },
-            h("div", { class: "field" }, h("span", {}, T(s.label), def), control, h("span", { class: "hint", text: T(s.comment) }))));
-          controls[s.key] = control;
-          continue;
-        }
-        if (s.choices) {
-          control = h("select", {}, s.choices.map((c) => h("option", { value: c, selected: c === s.value || undefined, text: CHOICES[c] ? T(CHOICES[c]) : c })));
-          if (!s.choices.includes(s.value)) control.append(h("option", { value: s.value, selected: true, text: s.value }));
-        } else {
-          control = h("input", { type: "text", value: s.value, spellcheck: "false" });
-        }
-        control.addEventListener("change", () => { values[s.key] = control.value; });
-        control.addEventListener("input", () => { values[s.key] = control.value; });
-        pages[s.group].append(h("div", { class: "setting" },
-          h("label", { class: "field" }, h("span", {}, T(s.label), def), control, h("span", { class: "hint", text: T(s.comment) }))));
-      }
-      controls[s.key] = control;
+      const reset = h("button", { type: "button", class: "link reset", text: T("Back to standard") });
+      const label = h("span", { class: "field-head" }, h("span", { class: "field-label", text: T(LABEL[s.key] || s.label) }), reset);
+      const hint = HINT[s.key] ? h("span", { class: "hint", text: T(HINT[s.key]) }) : null;
+      let ctl;
+      const changed = (v) => {
+        values[s.key] = v;
+        reset.hidden = v === s.default;
+        if (LAYOUT.includes(s.key)) { look.paint(); markPreset(); }
+      };
+      fields[s.key] = (v) => {
+        const fresh = control(info, s, v, changed);
+        ctl.replaceWith(fresh);
+        ctl = fresh;
+        changed(v);
+      };
+      ctl = control(info, s, s.value, changed);
+      reset.hidden = s.value === s.default;
+      reset.addEventListener("click", () => fields[s.key](s.default));
+      const row = s.bool
+        ? h("div", { class: "setting switch-row" }, h("label", { class: "switch-label" }, h("span", {}, label, hint), ctl))
+        : h("div", { class: "setting" }, h("div", { class: "field" }, label, ctl, hint));
+      (EXPERT.includes(s.key) ? expert : pages[s.group]).append(row);
     }
+    pages.advanced.append(expert);
+    markPreset();
+    look.paint(); // now that every value is known
     show("general");
 
     const save = h("button", { type: "button", class: "primary", text: T("Save") });
@@ -102,7 +283,10 @@ const Settings = (() => {
         save.disabled = false;
         UI.showError(errBox, err);
         const key = Object.keys(changed).find((k) => (err.msg || "").includes(k));
-        if (key) { const s = data.settings.find((x) => x.key === key); show(s.group); controls[key].focus(); }
+        if (key && byKey[key]) {
+          show(byKey[key].group);
+          if (EXPERT.includes(key)) expert.open = true;
+        }
       }
     });
 

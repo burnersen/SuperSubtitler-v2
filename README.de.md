@@ -77,9 +77,9 @@ Beim ersten Start werden die Sprach-Engine, FFmpeg und ein Sprachmodell einmal h
 
 ## 🖥️ Die Seite
 
-<p align="center"><img src="docs/screenshots/settings-de.png" alt="Einstellungen der Seite" width="760"></p>
+<p align="center"><img src="docs/screenshots/settings-de.png" alt="Einstellungen: fertige Untertitel-Vorlagen mit Live-Beispiel, Schieberegler statt Zahlen" width="760"></p>
 
-Alles wird angeklickt, keine Kürzel zum Eintippen. Eine Warteschlange mit dem Fortschritt jedes Videos, ein Ordner-Browser, die Auswahl der Tonspuren, jede Einstellung mit Erklärung, auf Deutsch oder Englisch. Alles, was läuft, lässt sich anhalten. Unter **Darstellung** wählst du Größe, hell, dunkel oder schwarz, eine Akzentfarbe und die Ecken.
+Alles wird angeklickt, keine Kürzel zum Eintippen. Die Einstellungen haben Schalter, Knöpfe und Schieberegler mit Worten an den Enden, Ordner wählst du im Dateifenster, und der Untertitel-Aufbau hat fertige Vorlagen mit Live-Beispiel. Eine Warteschlange mit dem Fortschritt jedes Videos, ein Ordner-Browser, die Auswahl der Tonspuren, jede Einstellung mit Erklärung, auf Deutsch oder Englisch. Alles, was läuft, lässt sich anhalten. Unter **Darstellung** wählst du Größe, hell, dunkel oder schwarz, eine Akzentfarbe und die Ecken.
 
 Die Seite lauscht nur auf `127.0.0.1`, nie im Netzwerk. **Anderer Browser** auf demselben Rechner: unten auf der Seite "In anderem Browser öffnen" drücken und die Adresse dort einfügen, oder `SuperSubtitler-v2 link` ausführen (die Adresse enthält einen Schlüssel, ohne ihn sagt die Seite "verboten").
 

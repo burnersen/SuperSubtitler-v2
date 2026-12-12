@@ -78,9 +78,9 @@ The first start downloads the speech engine, FFmpeg and a speech model once (abo
 
 ## 🖥️ The page
 
-<p align="center"><img src="docs/screenshots/settings-en.png" alt="Settings of the page" width="760"></p>
+<p align="center"><img src="docs/screenshots/settings-en.png" alt="Settings: ready subtitle layouts with a live example, sliders instead of numbers" width="760"></p>
 
-Start the program and its page opens in your browser: everything is clicked, no codes to type; a queue with the progress of every video, a folder browser of this computer, the choice of audio tracks, every setting with its explanation, in German or English. Everything that runs can be stopped and shows what it does right now: listening to the audio tracks, downloads, videos in the queue. Videos this program made (`name.subbed.mkv`) are shown greyed out with "already has subtitles" and are never worked on again. Under **Appearance** you choose the size of the page, light, dark or black, an accent colour and the corners.
+Start the program and its page opens in your browser: everything is clicked, no codes to type. The settings use switches, buttons and sliders with words at their ends, folders are chosen in the file window, and the subtitle layout has ready layouts with a live example; a queue with the progress of every video, a folder browser of this computer, the choice of audio tracks, every setting with its explanation, in German or English. Everything that runs can be stopped and shows what it does right now: listening to the audio tracks, downloads, videos in the queue. Videos this program made (`name.subbed.mkv`) are shown greyed out with "already has subtitles" and are never worked on again. Under **Appearance** you choose the size of the page, light, dark or black, an accent colour and the corners.
 
 The page listens on `127.0.0.1` only, never on the network, and only the browser tab the program opened may use it. **Another browser** on the same computer: press "Open in another browser" at the bottom of the page and paste the address it shows there, or run `SuperSubtitler-v2 link` (the address holds a key; without it the page says "forbidden").
 
