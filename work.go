@@ -103,7 +103,7 @@ func work(ctx context.Context, cfg config, paths appPaths, opts options, out *ou
 	}
 	s.FromSubtitle = fromSubtitle(opts.fromSub)
 	if opts.music {
-		s.Silence = false // the silence filter does not hear singing
+		s.ForMusic()
 	}
 
 	failed := 0

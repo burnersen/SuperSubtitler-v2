@@ -291,7 +291,7 @@ func (s *webServer) runJob(ctx context.Context, j *webJob, emit func(job.Event))
 	}
 	st.FromSubtitle = fromSubtitle(j.Opts.FromSub)
 	if j.Opts.Music {
-		st.Silence = false // the silence filter does not hear singing
+		st.ForMusic()
 	}
 	if j.Opts.Keep != nil {
 		keep, err := parseKeepSubtitles(*j.Opts.Keep)

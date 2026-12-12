@@ -49,6 +49,15 @@ type Settings struct {
 	Cleaner      subtitle.Cleaner
 }
 
+// ForMusic sets s up for music and concerts: the silence filter does not
+// hear singing, so the whole sound is heard; sung words are drawn out with
+// long pauses between them, which must not split every word into its own
+// subtitle.
+func (s *Settings) ForMusic() {
+	s.Silence = false
+	s.Layout.GapSplitMs = max(s.Layout.GapSplitMs, 2000)
+}
+
 // Stage of a job, for progress and the web page.
 type Stage string
 

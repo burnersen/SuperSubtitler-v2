@@ -344,6 +344,11 @@ int transcribe(const Args & a) {
 
     std::vector<std::pair<int, int>> sp, win;
     if (a.vad_model.empty()) {
+        // Everything in one pass (music, concerts): the model would carry
+        // its own text from one 30 s piece into the next and, in songs,
+        // fall into a loop that repeats the chorus over every verse. The
+        // start prompt goes with it (whisper.cpp keeps both in one budget).
+        p.n_max_text_ctx = 0;
         win.push_back({0, (int) pcm.size()});
     } else {
         sp = speech(a, pcm);
