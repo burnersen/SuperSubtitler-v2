@@ -25,7 +25,11 @@ func MonoFilter(s Stream, channel int) string {
 	switch {
 	case channel >= 0:
 		return fmt.Sprintf("pan=mono|c0=c%d,aresample=16000", channel)
-	case s.Channels >= 5:
+	case s.HasCentre() && s.namedLayout():
+		// The voices sit on the centre; left and right only a little, for
+		// the words that are mixed there (and the music stays quiet).
+		return "pan=mono|c0=0.3*FL+0.3*FR+1.0*FC,aresample=16000"
+	case s.HasCentre():
 		return "pan=mono|c0=0.3*c0+0.3*c1+1.0*c2,aresample=16000"
 	}
 	return "aresample=16000"

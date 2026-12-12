@@ -125,6 +125,10 @@ type Runtime struct {
 	m   *Manifest
 	opt Options
 	mu  sync.Mutex
+	// checked remembers files whose SHA-256 matched, by size and time, so a
+	// model of a gigabyte is not read again for every video.
+	checkedMu sync.Mutex
+	checked   map[string]string
 }
 
 // New makes a Runtime.
@@ -390,6 +394,13 @@ func (r *Runtime) acceptable(p string, f File) (bool, error) {
 	if fi.Size() != f.Size {
 		return false, fmt.Errorf("size %d, expected %d", fi.Size(), f.Size)
 	}
+	stamp := fmt.Sprintf("%d %d %s", fi.Size(), fi.ModTime().UnixNano(), strings.ToLower(f.SHA256))
+	r.checkedMu.Lock()
+	known := r.checked[p] == stamp
+	r.checkedMu.Unlock()
+	if known {
+		return true, nil
+	}
 	sum, err := fileSHA256(p)
 	if err != nil {
 		return false, err
@@ -397,6 +408,12 @@ func (r *Runtime) acceptable(p string, f File) (bool, error) {
 	if !strings.EqualFold(sum, f.SHA256) {
 		return false, fmt.Errorf("SHA-256 %s, expected %s", sum, f.SHA256)
 	}
+	r.checkedMu.Lock()
+	if r.checked == nil {
+		r.checked = map[string]string{}
+	}
+	r.checked[p] = stamp
+	r.checkedMu.Unlock()
 	return true, nil
 }
 

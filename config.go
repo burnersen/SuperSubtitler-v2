@@ -50,6 +50,7 @@ type config struct {
 // settings page all come from here, so they cannot drift apart.
 type setting struct {
 	key     string
+	label   string // the name on the settings page, English
 	def     string
 	group   string   // the section on the settings page
 	choices []string // the allowed values of a choice; nil for free values
@@ -77,10 +78,10 @@ func parseFloatRange(v string, minimum, maximum float64) (float64, error) {
 }
 
 var settings = []setting{
-	{key: "uiLanguage", def: "auto", group: "general", choices: []string{"auto", "en", "de"},
+	{key: "uiLanguage", label: "Language of the page", def: "auto", group: "general", choices: []string{"auto", "en", "de"},
 		comment: "Language of the web page and messages: auto (the system's), en or de.",
 		apply:   func(c *config, v string) (err error) { c.UILanguage, err = choice(v, "auto", "en", "de"); return err }},
-	{key: "model", def: "balanced", group: "general", choices: []string{"fast", "balanced", "best"},
+	{key: "model", label: "Speech model", def: "balanced", group: "general", choices: []string{"fast", "balanced", "best"},
 		comment: "Speech model: fast (small, 190 MB), balanced (large-v3-turbo, 574 MB) or best (large-v3, 1.1 GB, also translates into English). Or the path of an own ggml model file.",
 		apply: func(c *config, v string) error {
 			if strings.ContainsAny(v, `/\`) || strings.HasSuffix(v, ".bin") {
@@ -91,76 +92,76 @@ var settings = []setting{
 			c.Model, err = choice(v, "fast", "balanced", "best")
 			return err
 		}},
-	{key: "gpu", def: "true", group: "general",
+	{key: "gpu", label: "Use the graphics card", def: "true", group: "general",
 		comment: "Use a graphics card when there is one (any card with a Vulkan driver: NVIDIA, AMD, Intel). false: the processor only.",
 		apply:   func(c *config, v string) (err error) { c.GPU, err = parseBool(v); return err }},
-	{key: "threads", def: "0", group: "general",
+	{key: "threads", label: "Processor cores", def: "0", group: "general",
 		comment: "Processor cores for the speech engine (0 = all of them, 1 to 256).",
 		apply:   func(c *config, v string) (err error) { c.Threads, err = parseIntRange(v, 0, 256); return err }},
-	{key: "container", def: "mkv", group: "output", choices: []string{"mkv", "mp4"},
+	{key: "container", label: "Video format", def: "mkv", group: "output", choices: []string{"mkv", "mp4"},
 		comment: "The video with subtitles: mkv (keeps every track) or mp4 (plays on more TVs and phones; becomes mkv when a track does not fit, with the reason).",
 		apply:   func(c *config, v string) (err error) { c.Container, err = choice(v, "mkv", "mp4"); return err }},
-	{key: "srtOnly", def: "false", group: "output",
+	{key: "srtOnly", label: "Only subtitle files", def: "false", group: "output",
 		comment: "true: only the .srt files, no video with the subtitles inside.",
 		apply:   func(c *config, v string) (err error) { c.SRTOnly, err = parseBool(v); return err }},
-	{key: "outputFolder", def: "", group: "output",
+	{key: "outputFolder", label: "Folder for the results", def: "", group: "output",
 		comment: "Folder for the results. Empty: next to the video.",
 		apply:   func(c *config, v string) error { c.OutputFolder = v; return nil }},
-	{key: "watchFolder", def: "", group: "output",
+	{key: "watchFolder", label: "Watched folder", def: "", group: "output",
 		comment: "Watched folder: every video that lands there (also in folders inside it) gets subtitles by itself while the program runs. Empty: off.",
 		apply:   func(c *config, v string) error { c.WatchFolder = v; return nil }},
-	{key: "silenceFilter", def: "true", group: "speech",
+	{key: "silenceFilter", label: "Silence filter", def: "true", group: "speech",
 		comment: "Silence filter: subtitles only while someone speaks, nothing made up in music or silence (true or false).",
 		apply:   func(c *config, v string) (err error) { c.SilenceFilter, err = parseBool(v); return err }},
-	{key: "silenceThreshold", def: "0.5", group: "speech",
+	{key: "silenceThreshold", label: "Speech detection", def: "0.5", group: "speech",
 		comment: "How sure the silence filter must be that it hears speech (0.1 to 0.9; lower finds quiet speech, higher ignores more noise).",
 		apply:   func(c *config, v string) (err error) { c.SilenceThold, err = parseFloatRange(v, 0.1, 0.9); return err }},
-	{key: "silencePadMs", def: "200", group: "speech",
+	{key: "silencePadMs", label: "Sound around speech (ms)", def: "200", group: "speech",
 		comment: "Milliseconds of sound kept before and after speech (0 to 2000).",
 		apply:   func(c *config, v string) (err error) { c.SilencePadMs, err = parseIntRange(v, 0, 2000); return err }},
-	{key: "beamSize", def: "5", group: "speech",
+	{key: "beamSize", label: "Guesses per word", def: "5", group: "speech",
 		comment: "How many guesses the engine weighs per word (1 to 10; more is a little better and slower).",
 		apply:   func(c *config, v string) (err error) { c.BeamSize, err = parseIntRange(v, 1, 10); return err }},
-	{key: "prompt", def: "", group: "speech",
+	{key: "prompt", label: "Words the engine should know", def: "", group: "speech",
 		comment: "Words the engine should know: names, places, terms (optional).",
 		apply:   func(c *config, v string) error { c.Prompt = v; return nil }},
-	{key: "maxCharsPerLine", def: "42", group: "layout",
+	{key: "maxCharsPerLine", label: "Characters per line", def: "42", group: "layout",
 		comment: "Longest line of a subtitle in characters (20 to 80).",
 		apply:   func(c *config, v string) (err error) { c.MaxCharsPerLine, err = parseIntRange(v, 20, 80); return err }},
-	{key: "maxLines", def: "2", group: "layout",
+	{key: "maxLines", label: "Lines per subtitle", def: "2", group: "layout",
 		comment: "Lines per subtitle (1 to 3).",
 		apply:   func(c *config, v string) (err error) { c.MaxLines, err = parseIntRange(v, 1, 3); return err }},
-	{key: "maxCharsPerSecond", def: "17", group: "layout",
+	{key: "maxCharsPerSecond", label: "Reading speed (characters per second)", def: "17", group: "layout",
 		comment: "Reading speed: characters per second at most (5 to 40); a subtitle stays longer when it is faster.",
 		apply:   func(c *config, v string) (err error) { c.MaxCPS, err = parseFloatRange(v, 5, 40); return err }},
-	{key: "minDurationMs", def: "833", group: "layout",
+	{key: "minDurationMs", label: "Shortest showing time (ms)", def: "833", group: "layout",
 		comment: "Shortest time a subtitle is shown, in milliseconds (200 to 5000).",
 		apply:   func(c *config, v string) (err error) { c.MinDurMs, err = parseIntRange(v, 200, 5000); return err }},
-	{key: "maxDurationMs", def: "7000", group: "layout",
+	{key: "maxDurationMs", label: "Longest showing time (ms)", def: "7000", group: "layout",
 		comment: "Longest time a subtitle is shown, in milliseconds (1000 to 20000).",
 		apply:   func(c *config, v string) (err error) { c.MaxDurMs, err = parseIntRange(v, 1000, 20000); return err }},
-	{key: "minGapMs", def: "83", group: "layout",
+	{key: "minGapMs", label: "Pause between subtitles (ms)", def: "83", group: "layout",
 		comment: "Pause between two subtitles against flicker, in milliseconds (0 to 1000).",
 		apply:   func(c *config, v string) (err error) { c.MinGapMs, err = parseIntRange(v, 0, 1000); return err }},
-	{key: "newSubtitleAfterMs", def: "500", group: "layout",
+	{key: "newSubtitleAfterMs", label: "New subtitle after a pause of (ms)", def: "500", group: "layout",
 		comment: "A pause in speech this long starts a new subtitle, in milliseconds (100 to 5000).",
 		apply:   func(c *config, v string) (err error) { c.GapSplitMs, err = parseIntRange(v, 100, 5000); return err }},
-	{key: "port", def: "47830", group: "advanced",
+	{key: "port", label: "Port of the web page", def: "47830", group: "advanced",
 		comment: "Port of the web page on this computer (1024 to 65535). It listens on 127.0.0.1 only, never on the network.",
 		apply:   func(c *config, v string) (err error) { c.Port, err = parseIntRange(v, 1024, 65535); return err }},
-	{key: "openBrowser", def: "true", group: "advanced",
+	{key: "openBrowser", label: "Open the browser at the start", def: "true", group: "advanced",
 		comment: "Open the web page in the browser when the program starts (true or false).",
 		apply:   func(c *config, v string) (err error) { c.OpenBrowser, err = parseBool(v); return err }},
-	{key: "checkFiles", def: "true", group: "advanced",
+	{key: "checkFiles", label: "Check downloaded files", def: "true", group: "advanced",
 		comment: "Use downloaded and hand-placed files only when size and SHA-256 match the built-in list (true). false: take any file of the right name, for own versions.",
 		apply:   func(c *config, v string) (err error) { c.CheckFiles, err = parseBool(v); return err }},
-	{key: "newestFiles", def: "false", group: "advanced",
+	{key: "newestFiles", label: "Newest files instead of tested ones", def: "false", group: "advanced",
 		comment: "true: download the newest FFmpeg and speech models from their original source instead of the tested, pinned ones (not checked).",
 		apply:   func(c *config, v string) (err error) { c.NewestFiles, err = parseBool(v); return err }},
-	{key: "enginePath", def: "", group: "advanced",
+	{key: "enginePath", label: "Own speech engine", def: "", group: "advanced",
 		comment: "Path of an own ssv2-engine. Empty: the built-in one.",
 		apply:   func(c *config, v string) error { c.EnginePath = v; return nil }},
-	{key: "ffmpegPath", def: "", group: "advanced",
+	{key: "ffmpegPath", label: "Own FFmpeg", def: "", group: "advanced",
 		comment: "Path of an own ffmpeg (ffprobe next to it), or system for the one installed on this computer. Empty: the built-in one.",
 		apply:   func(c *config, v string) error { c.FFmpegPath = v; return nil }},
 }
@@ -385,4 +386,124 @@ func parseIntRange(v string, minimum, maximum int) (int, error) {
 		return 0, fmt.Errorf("must be between %d and %d", minimum, maximum)
 	}
 	return n, nil
+}
+
+// saveSettings checks values (key to new value) against the table and
+// writes them into the settings file: the line of each key gets the new
+// value, everything else in the file stays as it is. A key without a line
+// is added at the end. Nothing is written when one value is wrong; the
+// error names the key.
+func saveSettings(path string, values map[string]string) (config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return config{}, fileError(err, "read the settings file", path)
+	}
+	check := defaultConfig()
+	clean := map[string]string{}
+	for key, value := range values {
+		s, ok := findSetting(key)
+		if !ok {
+			return config{}, fmt.Errorf("unknown setting %q", key)
+		}
+		value = strings.TrimSpace(value)
+		if strings.ContainsAny(value, "\r\n") {
+			return config{}, fmt.Errorf("%s: one line only", s.key)
+		}
+		if err := s.apply(&check, value); err != nil {
+			return config{}, fmt.Errorf("%s: %w", s.key, err)
+		}
+		clean[s.key] = value
+	}
+
+	text := string(data)
+	eol := ""
+	if strings.Contains(text, "\r\n") {
+		eol = "\r"
+	}
+	lines := strings.Split(text, "\n")
+	done := map[string]bool{}
+	for i := len(lines) - 1; i >= 0; i-- { // the last line of a key is the one that counts
+		key, _, ok := strings.Cut(iniLine(lines[i]), "=")
+		if !ok || isIniComment(lines[i]) {
+			continue
+		}
+		s, known := findSetting(strings.TrimSpace(key))
+		if v, wanted := clean[s.key]; known && wanted && !done[s.key] {
+			lines[i] = s.key + "=" + v + eol
+			done[s.key] = true
+		}
+	}
+	text = strings.Join(lines, "\n")
+	for _, s := range settings { // in the order of the table
+		if v, wanted := clean[s.key]; wanted && !done[s.key] {
+			if text != "" && !strings.HasSuffix(text, "\n") {
+				text += eol + "\n"
+			}
+			text += fmt.Sprintf("%s\n# %s%s\n%s=%s%s\n", eol, s.comment, eol, s.key, v, eol)
+		}
+	}
+	if err := writeFileAtomic(path, []byte(text), 0o644); err != nil {
+		return config{}, fileError(err, "save the settings", path)
+	}
+	l, err := loadConfig(path)
+	return l.Config, err
+}
+
+// settingValue is the value of key in c, as the settings file writes it.
+func settingValue(c config, key string) string {
+	switch key {
+	case "uiLanguage":
+		return c.UILanguage
+	case "model":
+		return c.Model
+	case "gpu":
+		return strconv.FormatBool(c.GPU)
+	case "threads":
+		return strconv.Itoa(c.Threads)
+	case "container":
+		return c.Container
+	case "srtOnly":
+		return strconv.FormatBool(c.SRTOnly)
+	case "outputFolder":
+		return c.OutputFolder
+	case "watchFolder":
+		return c.WatchFolder
+	case "silenceFilter":
+		return strconv.FormatBool(c.SilenceFilter)
+	case "silenceThreshold":
+		return strconv.FormatFloat(c.SilenceThold, 'g', -1, 64)
+	case "silencePadMs":
+		return strconv.Itoa(c.SilencePadMs)
+	case "beamSize":
+		return strconv.Itoa(c.BeamSize)
+	case "prompt":
+		return c.Prompt
+	case "maxCharsPerLine":
+		return strconv.Itoa(c.MaxCharsPerLine)
+	case "maxLines":
+		return strconv.Itoa(c.MaxLines)
+	case "maxCharsPerSecond":
+		return strconv.FormatFloat(c.MaxCPS, 'g', -1, 64)
+	case "minDurationMs":
+		return strconv.Itoa(c.MinDurMs)
+	case "maxDurationMs":
+		return strconv.Itoa(c.MaxDurMs)
+	case "minGapMs":
+		return strconv.Itoa(c.MinGapMs)
+	case "newSubtitleAfterMs":
+		return strconv.Itoa(c.GapSplitMs)
+	case "port":
+		return strconv.Itoa(c.Port)
+	case "openBrowser":
+		return strconv.FormatBool(c.OpenBrowser)
+	case "checkFiles":
+		return strconv.FormatBool(c.CheckFiles)
+	case "newestFiles":
+		return strconv.FormatBool(c.NewestFiles)
+	case "enginePath":
+		return c.EnginePath
+	case "ffmpegPath":
+		return c.FFmpegPath
+	}
+	return ""
 }

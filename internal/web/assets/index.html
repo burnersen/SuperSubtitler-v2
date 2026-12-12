@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<!-- SuperSubtitler-v2 (https://github.com/burnersen/SuperSubtitler-v2)
+     Copyright (C) 2026 burnersen
+     SPDX-License-Identifier: GPL-3.0-only -->
+<!-- The page of SuperSubtitler-v2. Texts are English source texts, marked
+     with data-t; i18n.js puts the German ones in. The program fills in lang
+     and data-theme from cookies, so the first paint is right. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1c3f78">
+  <title>SuperSubtitler-v2</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/style.css">
+  <!-- Not deferred: the look of this device is in place before the first paint. -->
+  <script src="/assets/look.js"></script>
+  <script src="/assets/i18n.js" defer></script>
+  <script src="/assets/ui.js" defer></script>
+  <script src="/assets/browse.js" defer></script>
+  <script src="/assets/settings.js" defer></script>
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/assets/icon.svg" width="34" height="34" alt="">
+      <div>
+        <div class="brand-name">SuperSubtitler-v2</div>
+        <div class="brand-tag" data-t>Subtitles for your videos, by itself</div>
+      </div>
+    </div>
+    <div class="actions">
+      <button type="button" class="tool accent" id="btn-add"><svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span data-t>Add videos</span></button>
+      <button type="button" class="tool" id="btn-settings"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span data-t>Settings</span></button>
+      <button type="button" class="tool" id="btn-look"><svg class="icon" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7h2a5.6 5.6 0 0 0 5.4-5.6C22 6 17.5 2 12 2z"/></svg><span data-t>Appearance</span></button>
+      <div class="lang on-dark" role="group" aria-label="Language">
+        <a href="#" data-lang="de">DE</a><a href="#" data-lang="en">EN</a>
+      </div>
+      <button type="button" class="tool" id="btn-quit" data-t-title="Quit the program"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v9M6.4 6.4a8 8 0 1 0 11.2 0"/></svg></button>
+    </div>
+  </header>
+
+  <main class="content">
+    <section id="first" class="hero card" hidden>
+      <div class="hero-text">
+        <h2 data-t>First use: the speech engine comes once</h2>
+        <p id="first-text"></p>
+        <p class="hint" data-t>From the tested copies of SuperSubtitler-v2; every file is checked. Afterwards the program works without the internet.</p>
+      </div>
+      <button type="button" class="primary" id="btn-setup" data-t>Download now</button>
+    </section>
+
+    <section id="download" class="card download" hidden>
+      <div class="row between"><strong id="download-what"></strong><span id="download-size" class="muted"></span></div>
+      <div class="bar"><div class="bar-fill" id="download-fill"></div></div>
+    </section>
+
+    <div id="setup-error" class="error-box" hidden></div>
+
+    <div class="status-row">
+      <button type="button" class="chip" id="watch-chip"></button>
+      <span class="chip plain" id="output-chip"></span>
+    </div>
+
+    <section id="empty" class="empty card" hidden>
+      <img src="/assets/icon.svg" width="72" height="72" alt="">
+      <h1 data-t>Subtitles for your videos</h1>
+      <p class="muted" data-t>Choose videos or whole folders. The program listens to every audio track, finds its language and writes the subtitles: as .srt files and, if you like, right into a copy of the video.</p>
+      <button type="button" class="primary big" id="btn-add-2" data-t>Choose videos</button>
+    </section>
+
+    <section id="queue" hidden>
+      <div class="row between queue-head">
+        <h2 data-t>Queue</h2>
+        <button type="button" class="link" id="btn-clear" data-t>Remove finished ones</button>
+      </div>
+      <ul class="jobs" id="jobs"></ul>
+    </section>
+
+    <p class="tiny muted center" id="footer"></p>
+  </main>
+
+  <div class="overlay" id="overlay" hidden><div class="dialog" id="dialog" role="dialog" aria-modal="true"></div></div>
+  <div class="toast" id="toast" hidden></div>
+</body>
+</html>

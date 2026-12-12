@@ -146,7 +146,40 @@ func (s Stream) SideTrack() bool {
 
 // HasCentre: a surround mix with a centre channel, where the dialogue is.
 func (s Stream) HasCentre() bool {
-	return s.Channels >= 6 || strings.Contains(s.ChannelLayout, "5.1") || strings.Contains(s.ChannelLayout, "7.1")
+	if c, known := centreLayouts[s.ChannelLayout]; known {
+		return c
+	}
+	// No or an unknown layout: FFmpeg's standard layouts for 3 and more
+	// channels put the centre on the third channel, except quad (4).
+	return s.Channels == 3 || s.Channels >= 5
+}
+
+// HasLFE: the fourth channel is the bass channel (x.1 layouts, and six or
+// eight channels without a named layout).
+func (s Stream) HasLFE() bool {
+	if _, known := centreLayouts[s.ChannelLayout]; known {
+		return strings.Contains(s.ChannelLayout, ".1") || s.ChannelLayout == "22.2"
+	}
+	return s.Channels == 6 || s.Channels == 8
+}
+
+// namedLayout tells whether FFmpeg knows the layout by name, so a filter
+// can name its channels (FL, FR, FC) instead of counting them.
+func (s Stream) namedLayout() bool {
+	_, known := centreLayouts[s.ChannelLayout]
+	return known
+}
+
+// centreLayouts are FFmpeg's channel layouts (ffmpeg -layouts) and whether
+// they have a front centre channel, where films put the dialogue.
+var centreLayouts = map[string]bool{
+	"mono": false, "stereo": false, "2.1": false, "3.0": true, "3.0(back)": false, "4.0": true,
+	"quad": false, "quad(side)": false, "3.1": true, "5.0": true, "5.0(side)": true, "4.1": true,
+	"5.1": true, "5.1(side)": true, "6.0": true, "6.0(front)": false, "3.1.2": true, "hexagonal": true,
+	"6.1": true, "6.1(back)": true, "6.1(front)": false, "7.0": true, "7.0(front)": true, "7.1": true,
+	"7.1(wide)": true, "7.1(wide-side)": true, "5.1.2": true, "5.1.2(back)": true, "octagonal": true,
+	"cube": false, "5.1.4": true, "7.1.2": true, "7.1.4": true, "7.2.3": true, "9.1.4": true,
+	"9.1.6": true, "hexadecagonal": true, "binaural": false, "downmix": false, "22.2": true,
 }
 
 // Lossless: a lossless format (TrueHD, FLAC, PCM, DTS-HD MA).

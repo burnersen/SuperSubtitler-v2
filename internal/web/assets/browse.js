@@ -1,0 +1,156 @@
+// SuperSubtitler-v2 (https://github.com/burnersen/SuperSubtitler-v2)
+// Copyright (C) 2026 burnersen
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// "Add videos": a folder browser of this computer (nothing is uploaded,
+// the program reads the videos where they are), then the choices for
+// these videos: language, translation, model, audio tracks.
+"use strict";
+
+const Browse = (() => {
+  const { h, icon, get, post, errorBox, openDialog, closeDialog, toast } = UI;
+  let lastDir = "";
+  try { lastDir = localStorage.getItem("ssv2.dir") || ""; } catch (e) { /* private mode */ }
+
+  function open(info) {
+    const chosen = new Map(); // path -> name
+    const listBox = h("div", { class: "files" });
+    const pathInput = h("input", { type: "text", "aria-label": T("Folder"), spellcheck: "false" });
+    const crumbs = h("div", { class: "crumbs" });
+    const count = h("span", { class: "muted" });
+    const errBox = errorBox(null);
+    let current = null;
+
+    const langSel = h("select", {}, h("option", { value: "", text: T("Find out by itself") }),
+      info.languages.map((l) => h("option", { value: l.code, text: I18N.lang() === "de" ? l.de : l.en })));
+    const translate = h("input", { type: "checkbox" });
+    const modelSel = h("select", {}, h("option", { value: "", text: T("As in the settings") }),
+      info.models.map((m) => h("option", { value: m.key, text: T(m.name) + " (" + UI.size(m.size) + ")" })));
+    const force = h("input", { type: "checkbox" });
+    const tracksBox = h("div", {});
+    let tracks = null; // chosen 1-based tracks after "Choose audio tracks"
+    const tracksBtn = h("button", { type: "button", class: "ghost", text: T("Choose audio tracks …") });
+    const start = h("button", { type: "button", class: "primary", text: T("Start") });
+
+    function showCount() {
+      count.textContent = chosen.size === 0 ? T("Nothing chosen yet") : T("{n} chosen", { n: chosen.size });
+      start.disabled = chosen.size === 0;
+      const one = chosen.size === 1 && ![...chosen.keys()][0].endsWith("/") && current && current.files.some((f) => chosen.has(f.path));
+      tracksBtn.disabled = !one;
+      if (!one) { tracks = null; tracksBox.replaceChildren(); }
+    }
+
+    function entry(e, isDir) {
+      const box = h("input", { type: "checkbox", checked: chosen.has(e.path) || undefined, "aria-label": e.name });
+      const row = h("div", { class: "entry" + (chosen.has(e.path) ? " on" : "") }, box, icon(isDir ? "folder" : (/\.(mp3|m4a|wav|flac|aac|ogg|opus|m4b|wma|mka)$/i.test(e.name) ? "music" : "film")),
+        h("span", { class: "name", text: e.name }),
+        e.done ? h("span", { class: "badge ok", text: T("has subtitles") }) : null,
+        isDir ? null : h("span", { class: "size", text: UI.size(e.size || 0) }));
+      const toggle = () => {
+        if (chosen.has(e.path)) chosen.delete(e.path); else chosen.set(e.path, e.name);
+        box.checked = chosen.has(e.path);
+        row.classList.toggle("on", box.checked);
+        showCount();
+      };
+      box.addEventListener("click", (ev) => { ev.stopPropagation(); toggle(); box.checked = chosen.has(e.path); });
+      row.addEventListener("click", () => { if (isDir) go(e.path); else toggle(); });
+      return row;
+    }
+
+    async function go(path) {
+      UI.showError(errBox, null);
+      let l;
+      try { l = await get("/api/browse", { path: path || "" }); } catch (err) { UI.showError(errBox, err); if (!current && path) return go(""); return; }
+      current = l;
+      lastDir = l.path;
+      try { localStorage.setItem("ssv2.dir", l.path); } catch (e) { /* private mode */ }
+      pathInput.value = l.path;
+      crumbs.replaceChildren(...l.roots.map((r) => h("button", { type: "button", class: "ghost", text: r.name === "Home" ? T("Home") : r.name, onclick: () => go(r.path) })));
+      const rows = [];
+      if (l.parent) rows.push(h("div", { class: "entry", onclick: () => go(l.parent) }, icon("up"), h("span", { class: "name", text: T("One folder up") })));
+      l.dirs.forEach((d) => rows.push(entry(d, true)));
+      l.files.forEach((f) => rows.push(entry(f, false)));
+      if (!l.dirs.length && !l.files.length) rows.push(h("div", { class: "none", text: T("No videos and no folders here.") }));
+      listBox.replaceChildren(...rows);
+      listBox.scrollTop = 0;
+      showCount();
+    }
+    pathInput.addEventListener("keydown", (e) => { if (e.key === "Enter") go(pathInput.value.trim()); });
+
+    const wholeFolder = h("button", { type: "button", class: "link", text: T("Choose this whole folder") });
+    wholeFolder.addEventListener("click", () => {
+      if (!current) return;
+      chosen.set(current.path, current.path);
+      toast(T("Every video in this folder and the folders inside it is taken."));
+      showCount();
+    });
+    const allFiles = h("button", { type: "button", class: "link", text: T("All videos here") });
+    allFiles.addEventListener("click", () => {
+      if (!current) return;
+      current.files.forEach((f) => chosen.set(f.path, f.name));
+      go(current.path);
+    });
+
+    tracksBtn.addEventListener("click", async () => {
+      const path = [...chosen.keys()][0];
+      tracksBox.replaceChildren(h("p", { class: "muted" }, h("span", { class: "spinner" }), " ", T("Listening to every audio track …")));
+      tracksBtn.disabled = true;
+      let plan;
+      try { plan = await post("/api/analyse", { path, model: modelSel.value }); } catch (err) { tracksBox.replaceChildren(errorBox(err)); tracksBtn.disabled = false; return; }
+      tracksBtn.disabled = false;
+      tracks = plan.tracks.filter((t) => t.suggested).map((t) => t.ordinal);
+      const list = h("ul", { class: "tracks" });
+      for (const t of plan.tracks) {
+        const box = h("input", { type: "checkbox", checked: t.suggested || undefined });
+        box.addEventListener("change", () => {
+          tracks = tracks.filter((n) => n !== t.ordinal);
+          if (box.checked) tracks.push(t.ordinal);
+          tracks.sort((a, b) => a - b);
+        });
+        const heard = t.detected ? T("heard: {lang} ({p} %)", { lang: langName(info, t.detected), p: Math.round(t.sure * 100) }) : "";
+        list.append(h("li", {}, h("label", { class: "check" }, box,
+          h("span", {}, h("strong", { text: T("Track {n}", { n: t.ordinal }) + ": " }), I18N.lang() === "de" ? t.labelDe : t.label,
+            heard ? h("span", { class: "hint", text: heard }) : null,
+            t.side ? h("span", { class: "hint", text: T("Commentary or audio description: not taken by itself.") }) : null))));
+      }
+      tracksBox.replaceChildren(h("p", { class: "hint", text: T("Ticked: the best track of every language. Untick or tick as you like.") }), list);
+    });
+
+    start.addEventListener("click", async () => {
+      const opts = { lang: langSel.value, translate: translate.checked, model: modelSel.value, force: force.checked, tracks: tracks || [] };
+      start.disabled = true;
+      try {
+        const r = await post("/api/jobs", { paths: [...chosen.keys()], opts });
+        closeDialog();
+        toast(r.added === 1 ? T("1 video in the queue") : T("{n} videos in the queue", { n: r.added }));
+        App.refresh();
+      } catch (err) { UI.showError(errBox, err); start.disabled = false; }
+    });
+
+    openDialog([
+      h("h2", { text: T("Add videos") }),
+      crumbs,
+      h("div", { class: "pathbar" }, pathInput, h("button", { type: "button", class: "ghost", text: T("Open"), onclick: () => go(pathInput.value.trim()) })),
+      listBox,
+      h("div", { class: "choose-line" }, count, h("span", {}, allFiles, " · ", wholeFolder)),
+      errBox,
+      h("div", { class: "options" },
+        h("div", { class: "grid2" },
+          h("label", { class: "field" }, h("span", { text: T("Language spoken") }), langSel),
+          h("label", { class: "field" }, h("span", { text: T("Speech model") }), modelSel)),
+        h("label", { class: "check" }, translate, h("span", {}, T("Subtitles in English"), h("span", { class: "hint", text: T("Translated by the speech model, whatever language is spoken.") }))),
+        h("label", { class: "check" }, force, h("span", {}, T("Again, even when subtitles are there"))),
+        h("div", { class: "row" }, tracksBtn), tracksBox),
+      h("div", { class: "dialog-buttons" }, h("button", { type: "button", class: "ghost", text: T("Cancel"), onclick: closeDialog }), start),
+    ], { wide: true });
+    showCount();
+    go(lastDir);
+  }
+
+  function langName(info, code) {
+    const l = info.languages.find((x) => x.code === code);
+    return l ? (I18N.lang() === "de" ? l.de : l.en) : code;
+  }
+
+  return { open, langName };
+})();

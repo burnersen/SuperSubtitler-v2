@@ -65,6 +65,8 @@ type Event struct {
 	Tracks  int     // how many tracks this file gets subtitles for
 	Percent float64 // of the stage, 0..100
 	Text    string  // for people, English
+	Audio   int     // 1-based number of the audio track in the file, 0 for none
+	Lang    string  // language being written down, "" for none
 }
 
 // Result of a job.
@@ -108,7 +110,7 @@ func Takes(path string) bool {
 
 // TrackInfo describes one audio track for a choice on the page.
 type TrackInfo struct {
-	Ordinal   int     `json:"ordinal"`
+	Ordinal   int     `json:"ordinal"` // 1-based, as -track: counts
 	Label     string  `json:"label"`
 	LabelDE   string  `json:"labelDe"`
 	Tag       string  `json:"tag"`       // language of the file's tag
@@ -116,6 +118,7 @@ type TrackInfo struct {
 	Sure      float64 `json:"sure"`      // 0..1
 	Side      bool    `json:"side"`      // commentary, audio description
 	Suggested bool    `json:"suggested"` // picked by default
+	Channel   int     `json:"channel"`   // 1-based channel that carries the speech; 0 the usual mix
 }
 
 // Plan is what a file holds and what the program suggests.
@@ -150,16 +153,16 @@ func (r *Runner) Analyse(ctx context.Context, path string, s Settings, emit func
 	for i, st := range audio {
 		emit(Event{Stage: StageDetect, Track: i + 1, Tracks: len(audio), Percent: float64(i) * 100 / float64(len(audio)),
 			Text: fmt.Sprintf("Listening to track %d of %d", i+1, len(audio))})
-		t := media.Track{Ordinal: i, Stream: st, Lang: st.Lang()}
+		t := media.Track{Ordinal: i, Stream: st, Lang: st.Lang(), Channel: s.Channel}
 		if s.Language != "" {
 			t.Lang = lang.Code(s.Language)
-		} else if g, err := r.detect(ctx, tools, eng, model, info, st, i, s.Channel, work); err != nil {
+		} else if g, ch, err := r.listen(ctx, tools, eng, model, info, st, i, s.Channel, work); err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
 			r.Log.Warn("language detection failed", "file", path, "track", i+1, "err", err)
 		} else if g.Lang != "" {
-			t.Lang, t.Sure = g.Lang, g.Sure
+			t.Lang, t.Sure, t.Channel = g.Lang, g.Sure, ch
 		}
 		tracks = append(tracks, t)
 	}
@@ -169,11 +172,57 @@ func (r *Runner) Analyse(ctx context.Context, path string, s Settings, emit func
 	}
 	for _, t := range tracks {
 		plan.Tracks = append(plan.Tracks, TrackInfo{
-			Ordinal: t.Ordinal, Label: t.Stream.Label(false), LabelDE: t.Stream.Label(true),
-			Tag: t.Stream.Lang(), Detected: t.Lang, Sure: t.Sure, Side: t.Stream.SideTrack(), Suggested: suggested[t.Ordinal],
+			Ordinal: t.Ordinal + 1, Label: t.Stream.Label(false), LabelDE: t.Stream.Label(true),
+			Tag: t.Stream.Lang(), Detected: t.Lang, Sure: t.Sure, Side: t.Stream.SideTrack(), Suggested: suggested[t.Ordinal], Channel: t.Channel + 1,
 		})
 	}
 	return plan, nil
+}
+
+// Checking the channels one by one: only when the usual mix leaves the
+// engine unsure, and only when a single channel is clearly better.
+const (
+	unsureBelow   = 0.8
+	clearlyBetter = 0.15
+	maxChannels   = 8
+	sureEnough    = 0.95
+)
+
+// listen finds the language of a track. A track with three or more
+// channels where the usual mix (the centre, where films put the voices)
+// leaves the engine unsure is heard channel by channel too: when the
+// channels were mixed up and the voices are elsewhere, that channel is
+// used. The channel is -1 for the usual mix.
+func (r *Runner) listen(ctx context.Context, tools media.Tools, eng *engine.Engine, model string, info *media.Info, st media.Stream, ordinal, channel int, work string) (engine.Guess, int, error) {
+	g, err := r.detect(ctx, tools, eng, model, info, st, ordinal, channel, work)
+	r.Log.Info("track heard", "file", info.Path, "track", ordinal+1, "lang", g.Lang, "sure", g.Sure)
+	if err != nil || channel >= 0 || st.Channels < 3 || g.Sure >= unsureBelow {
+		return g, channel, err
+	}
+	best, bestCh := g, -1
+	for k := 0; k < min(st.Channels, maxChannels); k++ {
+		if k == 3 && st.HasLFE() {
+			continue // the bass channel carries no voices
+		}
+		gk, err := r.detect(ctx, tools, eng, model, info, st, ordinal, k, work)
+		if err != nil {
+			if ctx.Err() != nil {
+				return g, -1, ctx.Err()
+			}
+			continue
+		}
+		if gk.Sure > best.Sure {
+			best, bestCh = gk, k
+		}
+		if best.Sure >= sureEnough && best.Sure >= g.Sure+clearlyBetter {
+			break // found; the other channels need not be heard
+		}
+	}
+	if bestCh >= 0 && best.Sure >= g.Sure+clearlyBetter {
+		r.Log.Info("the voices are on another channel", "file", info.Path, "track", ordinal+1, "channel", bestCh+1, "sure", best.Sure, "mix", g.Sure)
+		return best, bestCh, nil
+	}
+	return g, -1, nil
 }
 
 // detect takes three samples of 30 seconds (at a fifth, half and four
@@ -282,6 +331,7 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 	type pick struct {
 		ordinal int
 		lang    string
+		channel int // -1 the usual mix
 	}
 	var picks []pick
 	if len(s.Tracks) > 0 {
@@ -290,7 +340,7 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 				return nil, userr.New(nil, fmt.Sprintf("%s has no audio track %d", filepath.Base(path), o+1),
 					fmt.Sprintf("It has %d audio track(s).", len(audio)))
 			}
-			picks = append(picks, pick{ordinal: o, lang: lang.Code(s.Language)})
+			picks = append(picks, pick{ordinal: o, lang: lang.Code(s.Language), channel: s.Channel})
 		}
 	}
 	if len(picks) == 0 || s.Language == "" {
@@ -299,13 +349,13 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 			if len(s.Tracks) > 0 && !containsInt(s.Tracks, i) {
 				continue
 			}
-			t := media.Track{Ordinal: i, Stream: st, Lang: st.Lang()}
+			t := media.Track{Ordinal: i, Stream: st, Lang: st.Lang(), Channel: s.Channel}
 			if s.Language != "" {
 				t.Lang = lang.Code(s.Language)
 			} else {
 				emit(Event{Stage: StageDetect, Track: i + 1, Tracks: len(audio), Percent: float64(i) * 100 / float64(len(audio)),
 					Text: fmt.Sprintf("Listening to track %d of %d", i+1, len(audio))})
-				if g, err := r.detect(ctx, tools, eng, model, info, st, i, s.Channel, work); err != nil {
+				if g, ch, err := r.listen(ctx, tools, eng, model, info, st, i, s.Channel, work); err != nil {
 					if ctx.Err() != nil {
 						return nil, ctx.Err()
 					}
@@ -314,7 +364,7 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 					if t.Lang != "" && t.Lang != g.Lang {
 						r.Log.Info("language tag and speech differ, the speech wins", "file", path, "track", i+1, "tag", t.Lang, "heard", g.Lang, "sure", g.Sure)
 					}
-					t.Lang = g.Lang
+					t.Lang, t.Channel = g.Lang, ch
 				}
 			}
 			tracks = append(tracks, t)
@@ -332,7 +382,7 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 		picks = nil
 		for _, t := range tracks {
 			if chosen[t.Ordinal] {
-				picks = append(picks, pick{ordinal: t.Ordinal, lang: t.Lang})
+				picks = append(picks, pick{ordinal: t.Ordinal, lang: t.Lang, channel: t.Channel})
 			}
 		}
 	}
@@ -342,22 +392,22 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 	used := map[string]int{}
 	for n, p := range picks {
 		st := audio[p.ordinal]
-		emit(Event{Stage: StageExtract, Track: n + 1, Tracks: len(picks), Text: fmt.Sprintf("Reading the sound of track %d", p.ordinal+1)})
+		emit(Event{Stage: StageExtract, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Text: fmt.Sprintf("Reading the sound of track %d", p.ordinal+1)})
 		raw := filepath.Join(work, fmt.Sprintf("track-%d.f32", p.ordinal))
-		err := media.ExtractRaw(ctx, tools, path, st, p.ordinal, s.Channel, 0, 0, raw, func(sec float64) {
+		err := media.ExtractRaw(ctx, tools, path, st, p.ordinal, p.channel, 0, 0, raw, func(sec float64) {
 			if info.Duration > 0 {
-				emit(Event{Stage: StageExtract, Track: n + 1, Tracks: len(picks), Percent: min(100, sec*100/info.Duration), Text: fmt.Sprintf("Reading the sound of track %d", p.ordinal+1)})
+				emit(Event{Stage: StageExtract, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Percent: min(100, sec*100/info.Duration), Text: fmt.Sprintf("Reading the sound of track %d", p.ordinal+1)})
 			}
 		})
 		if err != nil {
 			return nil, err
 		}
-		emit(Event{Stage: StageTranscribe, Track: n + 1, Tracks: len(picks), Text: transcribeText(p.ordinal, p.lang)})
+		emit(Event{Stage: StageTranscribe, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Lang: p.lang, Text: transcribeText(p.ordinal, p.lang)})
 		out, err := eng.Transcribe(ctx, raw, engine.Options{
 			Model: model, Language: p.lang, Translate: s.Translate, VADModel: vad,
 			VADThreshold: s.VADThreshold, VADPadMS: s.VADPadMS, Beam: s.Beam, Prompt: s.Prompt,
 		}, func(pc int) {
-			emit(Event{Stage: StageTranscribe, Track: n + 1, Tracks: len(picks), Percent: float64(pc), Text: transcribeText(p.ordinal, p.lang)})
+			emit(Event{Stage: StageTranscribe, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Lang: p.lang, Percent: float64(pc), Text: transcribeText(p.ordinal, p.lang)})
 		})
 		_ = os.Remove(raw) // ignore: the work folder goes at the end anyway; this frees the space early
 		if err != nil {
@@ -434,6 +484,10 @@ func outBase(path, outDir string) string {
 	}
 	return base
 }
+
+// HasResults tells whether path has subtitles of an earlier run (in outDir,
+// or next to it when outDir is empty).
+func HasResults(path, outDir string) bool { return len(existing(outBase(path, outDir))) > 0 }
 
 // existing lists results of an earlier run: BASE.xx.srt.
 func existing(base string) []string {

@@ -4,11 +4,551 @@
 
 package main
 
+// The local web page (command serve, and the start without files). It
+// listens on 127.0.0.1 only: on a server it is used through remote desktop
+// or an SSH tunnel, never over the network (webguard.go). The page asks
+// for the state every second; there is no push channel to keep alive.
+
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/burnersen/SuperSubtitler-v2/internal/job"
+	"github.com/burnersen/SuperSubtitler-v2/internal/lang"
+	"github.com/burnersen/SuperSubtitler-v2/internal/runtime"
+	"github.com/burnersen/SuperSubtitler-v2/internal/subtitle"
+	"github.com/burnersen/SuperSubtitler-v2/internal/web"
 )
 
+type webServer struct {
+	paths  appPaths
+	logger *slog.Logger
+	q      *queue
+	quit   context.CancelFunc
+
+	mu      sync.Mutex
+	cfg     config
+	rt      *runtime.Runtime
+	cleaner subtitle.Cleaner
+	dl      downloadState
+	setup   setupState
+}
+
+// downloadState is the download that runs right now, for the page.
+type downloadState struct {
+	What  string `json:"what"`
+	Done  int64  `json:"done"`
+	Total int64  `json:"total"`
+}
+
+// setupState is the "download everything now" of the page.
+type setupState struct {
+	Running bool      `json:"running"`
+	Error   *apiError `json:"error,omitempty"`
+}
+
 func serve(ctx context.Context, cfg config, paths appPaths, out *output, logger *slog.Logger, open bool) error {
-	return userError(nil, "The web page is not built yet", "Give files on the command line.")
+	if url, ok := runningPage(paths); ok {
+		out.OK("SuperSubtitler-v2 runs already: " + url)
+		if open && hasDesktop() {
+			if err := openURL(url); err != nil {
+				out.Warn("Cannot open the browser (" + err.Error() + "). Open the address above yourself.")
+			}
+		}
+		return nil
+	}
+	_ = os.RemoveAll(paths.WorkDir()) // ignore: leftovers of an earlier run; recreated per job
+
+	guard, err := newWebGuard("ssv2", cfg.Port)
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", guardListenAddr(cfg.Port))
+	if err != nil {
+		if errors.Is(err, syscall.EADDRINUSE) || strings.Contains(err.Error(), "address already in use") || strings.Contains(err.Error(), "Only one usage") {
+			return userError(err, fmt.Sprintf("Port %d is used by another program", cfg.Port),
+				"Choose another port with port= in "+paths.ConfigFile+" (for example 47831).")
+		}
+		return userError(err, "Cannot start the web page", "The log file has the details.")
+	}
+
+	ctx, quit := context.WithCancel(ctx)
+	defer quit()
+	s := &webServer{paths: paths, logger: logger, quit: quit, cfg: cfg}
+	s.cleaner = loadCleaner(paths, out, logger)
+	if s.rt, err = newRuntime(cfg, paths, s.progress); err != nil {
+		return err
+	}
+	s.q = newQueue(s.runJob)
+	go s.q.work(ctx)
+	go newWatcher(s.watchFolder, s.q).run(ctx)
+
+	srv := &http.Server{
+		Handler:           guard.wrap(s.routes()),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+
+	url := guard.url()
+	if err := writeFileAtomic(paths.ServeFile(), []byte(url+"\n"), 0o600); err != nil {
+		logger.Warn("cannot write serve.txt", "err", err)
+	}
+	defer func() {
+		if data, err := os.ReadFile(paths.ServeFile()); err == nil && strings.TrimSpace(string(data)) == url {
+			_ = os.Remove(paths.ServeFile()) // ignore: a second start checks the page anyway
+		}
+	}()
+
+	logger.Info("web page started", "addr", guardListenAddr(cfg.Port))
+	out.OK("The web page runs: " + url)
+	if !hasDesktop() {
+		out.Info(fmt.Sprintf("No desktop here (SSH?). From your own computer: ssh -L %d:127.0.0.1:%d <server>, then open the address above there.", cfg.Port, cfg.Port))
+	} else if open {
+		if err := openURL(url); err != nil {
+			out.Warn("Cannot open the browser (" + err.Error() + "). Open the address above yourself.")
+		}
+	}
+	out.Info("Ctrl+C or Quit on the page ends the program.")
+
+	select {
+	case <-ctx.Done():
+	case err := <-done:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return userError(err, "The web page stopped", "Start the program again; the log file has the details.")
+		}
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdown) // ignore: the program ends anyway
+	logger.Info("web page stopped")
+	return nil
+}
+
+// runningPage reads serve.txt and checks that the page there answers, so a
+// second start opens the first one instead of failing on the port.
+func runningPage(paths appPaths) (string, bool) {
+	data, err := os.ReadFile(paths.ServeFile())
+	if err != nil {
+		return "", false
+	}
+	url := strings.TrimSpace(string(data))
+	if !strings.HasPrefix(url, "http://127.0.0.1:") {
+		return "", false
+	}
+	client := &http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Get(url)
+	if err != nil {
+		return "", false
+	}
+	resp.Body.Close()
+	return url, resp.StatusCode == http.StatusSeeOther || resp.StatusCode == http.StatusOK
+}
+
+func (s *webServer) progress(what string, done, total int64) {
+	s.mu.Lock()
+	s.dl = downloadState{What: what, Done: done, Total: total}
+	s.mu.Unlock()
+}
+
+func (s *webServer) watchFolder() (string, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if watchFolderProblem(s.cfg.WatchFolder) != "" {
+		return "", ""
+	}
+	return s.cfg.WatchFolder, s.cfg.OutputFolder
+}
+
+// runJob works on one file of the queue with the settings of this moment.
+func (s *webServer) runJob(ctx context.Context, j *webJob, emit func(job.Event)) (*job.Result, error) {
+	s.mu.Lock()
+	cfg, rt, cleaner := s.cfg, s.rt, s.cleaner
+	s.mu.Unlock()
+	defer s.progress("", 0, 0)
+	st := jobSettings(cfg, cleaner)
+	if j.Opts.Model != "" {
+		st.Model = j.Opts.Model
+	}
+	st.Language, st.Translate, st.Force = j.Opts.Lang, j.Opts.Translate, j.Opts.Force
+	for _, t := range j.Opts.Tracks {
+		st.Tracks = append(st.Tracks, t-1)
+	}
+	start := time.Now()
+	res, err := newRunner(rt, cfg, s.paths, s.logger).Run(ctx, j.Path, st, emit)
+	if err != nil {
+		s.logger.Warn("file failed", "file", j.Path, "err", err)
+	} else {
+		s.logger.Info("file done", "file", j.Path, "seconds", int(time.Since(start).Seconds()), "subtitles", len(res.Subtitles))
+	}
+	return res, err
+}
+
+func (s *webServer) routes() http.Handler {
+	mux := http.NewServeMux()
+	assets := web.Assets()
+	mux.HandleFunc("GET /{$}", s.page)
+	mux.Handle("GET /assets/", http.StripPrefix("/assets/", noCache(http.FileServerFS(assets))))
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, assets, "icon.svg")
+	})
+	mux.HandleFunc("GET /api/info", s.info)
+	mux.HandleFunc("GET /api/state", s.state)
+	mux.HandleFunc("GET /api/browse", s.browse)
+	mux.HandleFunc("GET /api/settings", s.settings)
+	mux.HandleFunc("/api/settings", requireJSON(s.saveSettings))
+	mux.HandleFunc("/api/jobs", requireJSON(s.addJobs))
+	mux.HandleFunc("/api/jobs/cancel", requireJSON(s.jobAction(s.q.cancelJob)))
+	mux.HandleFunc("/api/jobs/retry", requireJSON(s.jobAction(s.q.retry)))
+	mux.HandleFunc("/api/jobs/clear", requireJSON(func(w http.ResponseWriter, r *http.Request) { s.q.clear(); writeJSON(w, map[string]bool{"ok": true}) }))
+	mux.HandleFunc("/api/analyse", requireJSON(s.analyse))
+	mux.HandleFunc("/api/setup", requireJSON(s.startSetup))
+	mux.HandleFunc("/api/show", requireJSON(s.show))
+	mux.HandleFunc("/api/quit", requireJSON(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]bool{"ok": true})
+		go func() { time.Sleep(300 * time.Millisecond); s.quit() }()
+	}))
+	return securityHeaders(mux)
+}
+
+// securityHeaders: nothing from other places, nothing inline (kit 13, G8).
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// noCache: a new version of the program brings new files at the same path.
+func noCache(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// page is index.html with language and theme filled in, so the first
+// paint is right.
+func (s *webServer) page(w http.ResponseWriter, r *http.Request) {
+	data, err := fs.ReadFile(web.Assets(), "index.html")
+	if err != nil {
+		http.Error(w, "index.html is missing", http.StatusInternalServerError)
+		return
+	}
+	s.mu.Lock()
+	ui := s.cfg.UILanguage
+	s.mu.Unlock()
+	l := pageLanguage(r, ui)
+	head := `<html lang="` + l + `"`
+	if c, err := r.Cookie("ssv2_theme"); err == nil && (c.Value == "light" || c.Value == "dark" || c.Value == "black") {
+		head += ` data-theme="` + c.Value + `"`
+	}
+	data = bytes.Replace(data, []byte(`<html lang="en"`), []byte(head), 1)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(data) // ignore: the browser went away
+}
+
+// pageLanguage: the cookie of the language switch, else the setting, else
+// what the browser asks for.
+func pageLanguage(r *http.Request, setting string) string {
+	if c, err := r.Cookie("ssv2_lang"); err == nil && (c.Value == "en" || c.Value == "de") {
+		return c.Value
+	}
+	if setting == "en" || setting == "de" {
+		return setting
+	}
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Accept-Language"))), "de") {
+		return "de"
+	}
+	return "en"
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(v) // ignore: the browser went away
+}
+
+func writeError(w http.ResponseWriter, status int, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": toAPIError(err)}) // ignore: the browser went away
+}
+
+func readJSON(r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	if err := dec.Decode(v); err != nil {
+		return userError(err, "The page sent something the program does not understand", "Load the page again.")
+	}
+	return nil
+}
+
+type modelInfo struct {
+	Key       string `json:"key"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	Translate bool   `json:"translate"`
+}
+
+type langInfo struct {
+	Code string `json:"code"`
+	EN   string `json:"en"`
+	DE   string `json:"de"`
+}
+
+// info is what does not change while the program runs.
+func (s *webServer) info(w http.ResponseWriter, r *http.Request) {
+	m := s.rt.Manifest()
+	var models []modelInfo
+	for _, k := range m.ModelKeys() {
+		md := m.Models[k]
+		models = append(models, modelInfo{Key: k, Name: md.Name, Size: md.Size, Translate: md.Translate})
+	}
+	var langs []langInfo
+	for _, l := range lang.All() {
+		langs = append(langs, langInfo{Code: l.Code, EN: lang.Name(l.Code, false), DE: lang.Name(l.Code, true)})
+	}
+	writeJSON(w, map[string]any{
+		"version": version, "platform": runtime.Platform(), "models": models, "languages": langs,
+		"engine": m.Engine.Version, "ffmpeg": m.FFmpeg.Version,
+		"configFile": s.paths.ConfigFile, "cleanerFile": s.paths.CleanerFile(), "logFile": s.paths.LogFile,
+	})
+}
+
+// state is what the page shows and asks for every second.
+func (s *webServer) state(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	cfg, dl, setup := s.cfg, s.dl, s.setup
+	s.mu.Unlock()
+	names, bytes := s.rt.Missing(cfg.Model)
+	if names == nil {
+		names = []string{}
+	}
+	writeJSON(w, map[string]any{
+		"jobs":     s.q.list(),
+		"download": dl,
+		"setup":    setup,
+		"missing":  map[string]any{"names": names, "bytes": bytes},
+		"watch":    map[string]any{"folder": cfg.WatchFolder, "problem": watchFolderProblem(cfg.WatchFolder)},
+		"model":    cfg.Model,
+		"outputs":  map[string]any{"container": cfg.Container, "srtOnly": cfg.SRTOnly, "folder": cfg.OutputFolder},
+	})
+}
+
+func (s *webServer) browse(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	outDir := s.cfg.OutputFolder
+	s.mu.Unlock()
+	l, err := browse(r.URL.Query().Get("path"), outDir)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	writeJSON(w, l)
+}
+
+type settingInfo struct {
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Comment string   `json:"comment"`
+	Group   string   `json:"group"`
+	Value   string   `json:"value"`
+	Default string   `json:"default"`
+	Choices []string `json:"choices,omitempty"`
+	Bool    bool     `json:"bool,omitempty"`
+}
+
+func (s *webServer) settings(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	cfg := s.cfg
+	s.mu.Unlock()
+	list := make([]settingInfo, 0, len(settings))
+	for _, st := range settings {
+		list = append(list, settingInfo{
+			Key: st.key, Label: st.label, Comment: st.comment, Group: st.group,
+			Value: settingValue(cfg, st.key), Default: st.def, Choices: st.choices,
+			Bool: st.def == "true" || st.def == "false",
+		})
+	}
+	writeJSON(w, map[string]any{"settings": list, "file": s.paths.ConfigFile})
+}
+
+func (s *webServer) saveSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Values map[string]string `json:"values"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg, err := saveSettings(s.paths.ConfigFile, req.Values)
+	if err != nil {
+		var ue *UserError
+		if !errors.As(err, &ue) {
+			err = userError(err, "Not saved: "+err.Error(), "Correct the value and save again.")
+		}
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	rt, err := newRuntime(cfg, s.paths, s.progress)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	portChanged := cfg.Port != s.cfg.Port
+	cfg.Port = s.cfg.Port // the running server keeps its port until the next start
+	s.cfg, s.rt = cfg, rt
+	s.cleaner = loadCleaner(s.paths, nil, s.logger)
+	s.logger.Info("settings saved", "keys", len(req.Values))
+	writeJSON(w, map[string]any{"ok": true, "restart": portChanged})
+}
+
+func (s *webServer) addJobs(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Paths []string   `json:"paths"`
+		Opts  jobOptions `json:"opts"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Opts.Lang != "" {
+		if _, ok := lang.Find(req.Opts.Lang); !ok {
+			writeError(w, http.StatusBadRequest, userError(nil, "Unknown language "+req.Opts.Lang, "Choose one from the list."))
+			return
+		}
+	}
+	files, problems := collectFiles(req.Paths)
+	if len(files) == 0 {
+		writeError(w, http.StatusBadRequest, userError(nil, "No video or audio file found in what was chosen",
+			"Choose video files (mkv, mp4, avi ...) or folders that hold them."))
+		return
+	}
+	n := s.q.add(files, req.Opts, false)
+	writeJSON(w, map[string]any{"added": n, "problems": problems})
+}
+
+func (s *webServer) jobAction(do func(int) bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID int `json:"id"`
+		}
+		if err := readJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": do(req.ID)})
+	}
+}
+
+// analyse looks at the audio tracks of one file and which language each
+// one speaks, for the choice of tracks.
+func (s *webServer) analyse(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path  string `json:"path"`
+		Model string `json:"model"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	cfg, rt, cleaner := s.cfg, s.rt, s.cleaner
+	s.mu.Unlock()
+	st := jobSettings(cfg, cleaner)
+	if req.Model != "" {
+		st.Model = req.Model
+	}
+	plan, err := newRunner(rt, cfg, s.paths, s.logger).Analyse(r.Context(), req.Path, st, func(job.Event) {})
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, plan)
+}
+
+// startSetup downloads everything in the background (setup on the command line).
+func (s *webServer) startSetup(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	if s.setup.Running {
+		s.mu.Unlock()
+		writeJSON(w, map[string]bool{"ok": true})
+		return
+	}
+	s.setup = setupState{Running: true}
+	cfg, rt := s.cfg, s.rt
+	s.mu.Unlock()
+	go func() {
+		ctx := context.Background()
+		err := func() error {
+			if _, _, err := rt.FFmpeg(ctx); err != nil {
+				return err
+			}
+			if _, err := rt.Engine(ctx); err != nil {
+				return err
+			}
+			for _, k := range []string{runtime.VADModel, cfg.Model} {
+				if _, err := rt.ModelPath(ctx, k); err != nil {
+					return err
+				}
+			}
+			return nil
+		}()
+		s.mu.Lock()
+		s.setup = setupState{}
+		if err != nil {
+			s.setup.Error = toAPIError(err)
+			s.logger.Warn("setup failed", "err", err)
+		}
+		s.dl = downloadState{}
+		s.mu.Unlock()
+	}()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// show opens the file manager at a result or a folder.
+func (s *webServer) show(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if !filepath.IsAbs(req.Path) {
+		writeError(w, http.StatusBadRequest, userError(nil, "Not a full path: "+req.Path, "Load the page again."))
+		return
+	}
+	if _, err := os.Stat(req.Path); err != nil {
+		writeError(w, http.StatusNotFound, userError(err, "Not there any more: "+req.Path, "It was moved or deleted."))
+		return
+	}
+	if !hasDesktop() {
+		writeError(w, http.StatusBadRequest, userError(nil, "There is no desktop to show the folder on", "The path is: "+req.Path))
+		return
+	}
+	if err := showInFolder(req.Path); err != nil {
+		writeError(w, http.StatusInternalServerError, userError(err, "Cannot open the file manager", "The path is: "+req.Path))
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
 }

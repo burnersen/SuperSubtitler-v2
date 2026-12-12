@@ -12,6 +12,7 @@ type Track struct {
 	Stream  Stream  // what ffprobe said
 	Lang    string  // detected, else the tag, else ""
 	Sure    float64 // how sure the detection was (0..1); 0 when not detected
+	Channel int     // the channel that carries the speech; -1 the usual mix
 }
 
 // Better says whether a should be preferred over b of the same language:

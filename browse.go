@@ -1,0 +1,110 @@
+// SuperSubtitler-v2 (https://github.com/burnersen/SuperSubtitler-v2)
+// Copyright (C) 2026 burnersen
+// SPDX-License-Identifier: GPL-3.0-only
+
+package main
+
+// The folder browser of the web page: it shows the folders and videos of
+// this computer, so no file is uploaded; the program reads them where they
+// are (a server used over remote desktop has its videos on its own disks).
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+
+	"github.com/burnersen/SuperSubtitler-v2/internal/job"
+)
+
+type browseEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Size int64  `json:"size,omitempty"`
+	Done bool   `json:"done,omitempty"` // has subtitles already
+}
+
+type browseList struct {
+	Path   string        `json:"path"`
+	Parent string        `json:"parent"`
+	Dirs   []browseEntry `json:"dirs"`
+	Files  []browseEntry `json:"files"`
+	Roots  []browseEntry `json:"roots"`
+}
+
+// browseRoots are the starting points: the home folder, and the drives on
+// Windows or the root and the usual mount folders elsewhere.
+func browseRoots() []browseEntry {
+	var roots []browseEntry
+	if home, err := os.UserHomeDir(); err == nil {
+		roots = append(roots, browseEntry{Name: "Home", Path: home})
+	}
+	if runtime.GOOS == "windows" {
+		for c := 'A'; c <= 'Z'; c++ {
+			d := string(c) + `:\`
+			if _, err := os.Stat(d); err == nil {
+				roots = append(roots, browseEntry{Name: string(c) + ":", Path: d})
+			}
+		}
+		return roots
+	}
+	roots = append(roots, browseEntry{Name: "/", Path: "/"})
+	for _, d := range []string{"/mnt", "/media", "/srv"} {
+		if entries, err := os.ReadDir(d); err == nil && len(entries) > 0 {
+			roots = append(roots, browseEntry{Name: d, Path: d})
+		}
+	}
+	return roots
+}
+
+// browse lists dir: its folders and the files the program takes. Hidden
+// entries (a leading dot) are left out.
+func browse(dir, outDir string) (browseList, error) {
+	if dir == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			dir = home
+		} else {
+			dir = string(filepath.Separator)
+		}
+	}
+	dir = filepath.Clean(dir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return browseList{}, userError(err, "Cannot open the folder "+dir, "Check that it is there and that you may read it.")
+	}
+	l := browseList{Path: dir, Dirs: []browseEntry{}, Files: []browseEntry{}, Roots: browseRoots()}
+	if parent := filepath.Dir(dir); parent != dir {
+		l.Parent = parent
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		isDir := e.IsDir()
+		if e.Type()&os.ModeSymlink != 0 {
+			if fi, err := os.Stat(p); err == nil {
+				isDir = fi.IsDir()
+			}
+		}
+		if isDir {
+			l.Dirs = append(l.Dirs, browseEntry{Name: e.Name(), Path: p})
+			continue
+		}
+		if !job.Takes(p) {
+			continue
+		}
+		var size int64
+		if fi, err := e.Info(); err == nil {
+			size = fi.Size()
+		}
+		l.Files = append(l.Files, browseEntry{Name: e.Name(), Path: p, Size: size, Done: job.HasResults(p, outDir)})
+	}
+	less := func(list []browseEntry) func(i, j int) bool {
+		return func(i, j int) bool { return strings.ToLower(list[i].Name) < strings.ToLower(list[j].Name) }
+	}
+	sort.Slice(l.Dirs, less(l.Dirs))
+	sort.Slice(l.Files, less(l.Files))
+	return l, nil
+}
