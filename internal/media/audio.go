@@ -21,18 +21,24 @@ import (
 // Surround: the centre channel (the dialogue) loud, front left and right
 // quietly, so music and effects do not cover the voices. channel >= 0
 // takes exactly that physical channel.
+// resample makes 16 kHz and keeps the file's timeline: a stretch the
+// decoder cannot read (damaged or cut sound, seen in recordings) becomes
+// silence instead of being left out, so every later subtitle stays at its
+// moment.
+const resample = "aresample=16000:async=1:first_pts=0"
+
 func MonoFilter(s Stream, channel int) string {
 	switch {
 	case channel >= 0:
-		return fmt.Sprintf("pan=mono|c0=c%d,aresample=16000", channel)
+		return fmt.Sprintf("pan=mono|c0=c%d,"+resample, channel)
 	case s.HasCentre() && s.namedLayout():
 		// The voices sit on the centre; left and right only a little, for
 		// the words that are mixed there (and the music stays quiet).
-		return "pan=mono|c0=0.3*FL+0.3*FR+1.0*FC,aresample=16000"
+		return "pan=mono|c0=0.3*FL+0.3*FR+1.0*FC," + resample
 	case s.HasCentre():
-		return "pan=mono|c0=0.3*c0+0.3*c1+1.0*c2,aresample=16000"
+		return "pan=mono|c0=0.3*c0+0.3*c1+1.0*c2," + resample
 	}
-	return "aresample=16000"
+	return resample
 }
 
 // ExtractRaw writes audio track ordinal of path as raw 16 kHz mono float32
