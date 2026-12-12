@@ -33,16 +33,6 @@ namespace {
     std::exit(code);
 }
 
-void set_tokens(llama_batch_ext * batch, const llama_token * tokens, int n, llama_pos pos0) {
-    llama_batch_ext_clear(batch);
-    for (int i = 0; i < n; i++) {
-        const int32_t idx = llama_batch_ext_add_token(batch, 0, tokens[i]);
-        const llama_pos pos = pos0 + i;
-        llama_batch_ext_set_pos(batch, idx, &pos);
-    }
-    llama_batch_ext_set_output_logits(batch, n - 1, true);
-}
-
 std::string piece(const llama_vocab * vocab, llama_token t) {
     char buf[256];
     int n = llama_token_to_piece(vocab, t, buf, sizeof buf, 0, false);
@@ -89,9 +79,21 @@ int main(int argc, char ** argv) {
     if (!llama_model_has_encoder(model)) fail("not a translation model (no encoder): " + model_path, 4);
     const llama_vocab * vocab = llama_model_get_vocab(model);
 
+    // Several sentences at once: the encoder reads them in one batch
+    // (cross attention keeps them apart by sequence) and the decoder makes
+    // the next word of all of them in one step, so the weights are read once
+    // for all. On a processor this is several times faster than one by one.
+    const int kSeqs = 16;
+    const int kBatch = 1024; // encoder tokens of one group at most
     llama_context_params cp = llama_context_default_params();
-    cp.n_ctx = 1024;
-    cp.n_batch = 512;
+    cp.n_ctx = 1024 * kSeqs;
+    cp.n_batch = kBatch;
+    cp.n_ubatch = kBatch;
+    cp.n_seq_max = kSeqs;
+    // One cache for all (T5's position bias does not fit one per sequence),
+    // read with a plain mask: no flash attention, which T5's bias rules out.
+    cp.kv_unified = true;
+    cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
     cp.n_threads = threads;
     cp.n_threads_batch = threads;
     llama_context * ctx = llama_init_from_model(model, cp);
@@ -104,37 +106,81 @@ int main(int argc, char ** argv) {
     if (start == LLAMA_TOKEN_NULL) start = llama_vocab_bos(vocab);
     const std::string prefix = "<2" + to + "> ";
 
+    auto tokenize = [&](const std::string & line) {
+        std::string text = prefix + line;
+        int n = -llama_tokenize(vocab, text.c_str(), (int32_t) text.size(), nullptr, 0, true, true);
+        std::vector<llama_token> toks(n);
+        if (llama_tokenize(vocab, text.c_str(), (int32_t) text.size(), toks.data(), n, true, true) < 0) fail("cannot tokenize", 5);
+        if (n > 500) toks.resize(500); // the model reads up to 512
+        return toks;
+    };
+    auto add = [&](llama_seq_id seq, llama_token t, llama_pos pos, bool logits) {
+        const int32_t idx = llama_batch_ext_add_token(batch, seq, t);
+        llama_batch_ext_set_pos(batch, idx, &pos);
+        if (logits) llama_batch_ext_set_output_logits(batch, idx, true);
+        return idx;
+    };
+
+    struct Item { std::string out; std::vector<llama_token> toks; bool empty; };
     std::string line;
     int done = 0;
-    while (std::getline(std::cin, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        std::string out;
-        if (line.find_first_not_of(" \t") != std::string::npos) {
-            std::string text = prefix + line;
-            int n = -llama_tokenize(vocab, text.c_str(), (int32_t) text.size(), nullptr, 0, true, true);
-            std::vector<llama_token> toks(n);
-            if (llama_tokenize(vocab, text.c_str(), (int32_t) text.size(), toks.data(), n, true, true) < 0) fail("cannot tokenize", 5);
-            if (n > 500) toks.resize(500), n = 500; // the model reads up to 512
-            llama_memory_clear(llama_get_memory(ctx), true);
-            set_tokens(batch, toks.data(), n, 0);
-            if (llama_process(ctx, LLAMA_PROCESS_TYPE_ENCODE, batch)) fail("the encoder failed", 6);
-            set_tokens(batch, &start, 1, 0);
-            const int max_new = 2 * n + 32;
-            for (int pos = 1; pos <= max_new; pos++) {
-                if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) fail("the decoder failed", 6);
-                llama_token t = llama_sampler_sample(smpl, ctx, -1);
-                if (llama_vocab_is_eog(vocab, t)) break;
-                out += piece(vocab, t);
-                set_tokens(batch, &t, 1, pos);
-            }
-            llama_sampler_reset(smpl);
-            size_t b = out.find_first_not_of(' ');
-            out = b == std::string::npos ? std::string() : out.substr(b);
+    bool eof = false;
+    while (!eof) {
+        // Read a group: up to kSeqs texts with up to kBatch tokens together.
+        std::vector<Item> group;
+        int total = 0;
+        while ((int) group.size() < kSeqs) {
+            if (!std::getline(std::cin, line)) { eof = true; break; }
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            Item it;
+            it.empty = line.find_first_not_of(" \t") == std::string::npos;
+            if (!it.empty) it.toks = tokenize(line);
+            group.push_back(it);
+            total += (int) it.toks.size();
+            if (total >= kBatch - 500) break; // the next one may be long
         }
-        std::fputs(out.c_str(), stdout);
-        std::fputc('\n', stdout);
+        if (group.empty()) break;
+        std::vector<int> seqs; // index in group of each sequence
+        for (int i = 0; i < (int) group.size(); i++) if (!group[i].empty) seqs.push_back(i);
+        if (!seqs.empty()) {
+            llama_memory_clear(llama_get_memory(ctx), true);
+            llama_batch_ext_clear(batch);
+            for (int s = 0; s < (int) seqs.size(); s++) {
+                const auto & toks = group[seqs[s]].toks;
+                for (int k = 0; k < (int) toks.size(); k++) add(s, toks[k], k, k + 1 == (int) toks.size());
+            }
+            if (llama_process(ctx, LLAMA_PROCESS_TYPE_ENCODE, batch)) fail("the encoder failed", 6);
+            std::vector<llama_token> next(seqs.size(), start);
+            std::vector<bool> live(seqs.size(), true);
+            std::vector<int> max_new(seqs.size());
+            for (int s = 0; s < (int) seqs.size(); s++) max_new[s] = 2 * (int) group[seqs[s]].toks.size() + 32;
+            for (int pos = 0;; pos++) {
+                llama_batch_ext_clear(batch);
+                std::vector<int> idx(seqs.size(), -1);
+                int n = 0;
+                for (int s = 0; s < (int) seqs.size(); s++) {
+                    if (live[s]) idx[s] = add(s, next[s], pos, true), n++;
+                }
+                if (n == 0) break;
+                if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) fail("the decoder failed", 6);
+                for (int s = 0; s < (int) seqs.size(); s++) {
+                    if (!live[s]) continue;
+                    llama_token t = llama_sampler_sample(smpl, ctx, idx[s]);
+                    llama_sampler_reset(smpl);
+                    if (llama_vocab_is_eog(vocab, t) || pos + 1 >= max_new[s]) { live[s] = false; continue; }
+                    group[seqs[s]].out += piece(vocab, t);
+                    next[s] = t;
+                }
+            }
+        }
+        for (auto & it : group) {
+            size_t b = it.out.find_first_not_of(' ');
+            std::string out = b == std::string::npos ? std::string() : it.out.substr(b);
+            std::fputs(out.c_str(), stdout);
+            std::fputc('\n', stdout);
+            std::fprintf(stderr, "progress %d\n", ++done);
+        }
         std::fflush(stdout);
-        std::fprintf(stderr, "progress %d\n", ++done);
         std::fflush(stderr);
     }
     llama_batch_ext_free(batch);

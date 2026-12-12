@@ -7,6 +7,7 @@ package engine
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,29 +42,32 @@ func (t *Translator) Translate(ctx context.Context, to string, texts []string, p
 	// MADLAD-400 translates sentence by sentence: given two sentences at
 	// once it often leaves out the second ("Well, hello, Jim. Well, hello,
 	// Hildy." became "Hallo, Jim."). So every sentence is a line of its own.
-	var in strings.Builder
 	var parts []int   // sentences per text
 	var sent []string // every sentence
 	for _, s := range texts {
 		ss := Sentences(s)
 		parts = append(parts, len(ss))
 		sent = append(sent, ss...)
-		for _, x := range ss {
-			in.WriteString(x)
-			in.WriteByte('\n')
-		}
 	}
-	total := 0
-	for _, n := range parts {
-		total += n
+	// Like SuperSubtitler 1: every sentence once ("Hello, Hildy." comes
+	// often), sorted by length, so the sentences translated together end
+	// at about the same time.
+	uniq := slices.Clone(sent)
+	slices.SortFunc(uniq, func(a, b string) int { return cmp.Or(len(a)-len(b), strings.Compare(a, b)) })
+	uniq = slices.Compact(uniq)
+	var in strings.Builder
+	for _, x := range uniq {
+		in.WriteString(x)
+		in.WriteByte('\n')
 	}
+	total := len(uniq)
 	if total == 0 {
 		return make([]string, len(texts)), nil
 	}
 	if progress != nil {
 		// progress counts texts, the translator sentences.
 		inner := progress
-		progress = func(done int) { inner(done * len(texts) / max(total, 1)) }
+		progress = func(done int) { inner(done * len(texts) / total) }
 	}
 	args := []string{"--model", t.Model, "--to", to}
 	if t.Threads > 0 {
@@ -107,18 +111,24 @@ func (t *Translator) Translate(ctx context.Context, to string, texts []string, p
 		}
 		return nil, userr.New(fmt.Errorf("%w: %s", err, tail.String()), "The translator failed", "The log file has its last messages. Try again; with setting gpu=off it runs on the processor only.")
 	}
-	lines, err := parseLines(stdout.String(), total)
+	got, err := parseLines(stdout.String(), total)
 	if err != nil {
 		return nil, err
 	}
-	for i, l := range lines {
+	of := make(map[string]string, total)
+	for i, x := range uniq {
+		of[x] = got[i]
+	}
+	lines := make([]string, len(sent))
+	for i, x := range sent {
+		l := of[x]
 		// For a short sentence the model likes to start a dialogue line.
-		if !strings.HasPrefix(sent[i], "-") {
+		if !strings.HasPrefix(x, "-") {
 			for _, d := range []string{"- ", "– ", "— "} {
 				l = strings.TrimSpace(strings.TrimPrefix(l, d))
 			}
-			lines[i] = l
 		}
+		lines[i] = l
 	}
 	out := make([]string, len(texts))
 	k := 0
