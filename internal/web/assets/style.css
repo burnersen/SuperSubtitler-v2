@@ -366,3 +366,15 @@ button.chip:hover { border-color: var(--navy); }
 /* A new version: a small dot on the Update button. */
 #btn-update { position: relative; }
 .dot-new { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--navy); }
+
+/* Choices to click (pick.js): on or off, one or several. */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { font-weight: 500; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--fg); font-size: 13px; line-height: 1.2; }
+.chip:hover { border-color: var(--navy); }
+.chip.on { background: var(--navy); border-color: var(--navy); color: var(--on-navy); font-weight: 600; }
+.chip:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.chip-more { width: auto; padding: 6px 10px; border-radius: 999px; font-size: 13px; }
+.options h3 { margin: 14px 0 2px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent-text); }
+.options .field > .chips, .options .field > div > .chips { margin-top: 6px; }
+.summary { margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-s); background: var(--navy-soft); font-size: 13px; font-weight: 600; }
+.summary:empty { display: none; }

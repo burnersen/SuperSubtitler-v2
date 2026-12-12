@@ -43,10 +43,10 @@ Beim ersten Start werden die Sprach-Engine, FFmpeg und ein Sprachmodell einmal h
 
 ## 🎬 So geht's
 
-<p align="center"><img src="docs/screenshots/add-de.png" alt="Videos hinzufügen: Ordner, Sprache, Sprachmodell, Übersetzung" width="760"></p>
+<p align="center"><img src="docs/screenshots/add-de.png" alt="Videos hinzufügen: anklicken, was aus dem Video genommen wird und was du bekommen willst" width="760"></p>
 
 1. SuperSubtitler-v2 starten. Die Seite öffnet sich im Browser.
-2. **Videos hinzufügen** klicken, Videos oder ganze Ordner auswählen, **Starten**.
+2. **Videos hinzufügen** klicken, Videos oder ganze Ordner auswählen. Bei einem Video klickst du an, was genommen wird (welche Tonspur, oder vorhandene Untertitel) und was du haben willst: Untertitel-Sprachen (Deutsch und Englisch vorne), MKV, MP4 oder nur `.srt`. Unten steht in einem Satz, was du bekommst. **Starten**.
 3. Fertig. Neben dem Video liegen `film.en.srt` (eine pro gesprochener Sprache, dazu eine pro Übersetzung) und `film.subbed.mkv` mit den Untertiteln drin.
 
 > 💜 **Nutzt du SuperSubtitler-v2 und bist zufrieden?** Ein ⭐ auf GitHub ist der einfachste Weg, es mir zu sagen,
@@ -76,7 +76,7 @@ Beim ersten Start werden die Sprach-Engine, FFmpeg und ein Sprachmodell einmal h
 
 <p align="center"><img src="docs/screenshots/settings-de.png" alt="Einstellungen der Seite" width="760"></p>
 
-Eine Warteschlange mit dem Fortschritt jedes Videos, ein Ordner-Browser, die Auswahl der Tonspuren, jede Einstellung mit Erklärung, auf Deutsch oder Englisch. Alles, was läuft, lässt sich anhalten. Unter **Darstellung** wählst du Größe, hell, dunkel oder schwarz, eine Akzentfarbe und die Ecken.
+Alles wird angeklickt, keine Kürzel zum Eintippen. Eine Warteschlange mit dem Fortschritt jedes Videos, ein Ordner-Browser, die Auswahl der Tonspuren, jede Einstellung mit Erklärung, auf Deutsch oder Englisch. Alles, was läuft, lässt sich anhalten. Unter **Darstellung** wählst du Größe, hell, dunkel oder schwarz, eine Akzentfarbe und die Ecken.
 
 Die Seite lauscht nur auf `127.0.0.1`, nie im Netzwerk. **Anderer Browser** auf demselben Rechner: unten auf der Seite "In anderem Browser öffnen" drücken und die Adresse dort einfügen, oder `SuperSubtitler-v2 link` ausführen (die Adresse enthält einen Schlüssel, ohne ihn sagt die Seite "verboten").
 

@@ -184,9 +184,9 @@ const App = (() => {
     const add = () => Browse.open(info);
     el("btn-add").addEventListener("click", add);
     el("btn-add-2").addEventListener("click", add);
-    el("btn-settings").addEventListener("click", Settings.open);
+    el("btn-settings").addEventListener("click", () => Settings.open(info));
     el("btn-look").addEventListener("click", Look.open);
-    el("watch-chip").addEventListener("click", Settings.open);
+    el("watch-chip").addEventListener("click", () => Settings.open(info));
     el("btn-clear").addEventListener("click", () => post("/api/jobs/clear").then(refresh));
     el("btn-setup-stop").addEventListener("click", () => (setupStopping = true) && post("/api/setup/cancel").then(refresh).catch((err) => toast(T(err.msg), true)));
     el("btn-update").addEventListener("click", () => Update.open(info));
@@ -212,5 +212,6 @@ const App = (() => {
   document.addEventListener("DOMContentLoaded", start);
   // The settings the Add dialog starts from: what is set there counts, the
   // dialog only overrides it for these videos.
-  return { refresh, translateTo: () => (last && last.translateTo) || "", keepSubtitles: () => (last && last.keepSubtitles) || "all", model: () => (last && last.model) || "" };
+  return { refresh, translateTo: () => (last && last.translateTo) || "", keepSubtitles: () => (last && last.keepSubtitles) || "all", model: () => (last && last.model) || "",
+    format: () => (last && last.format) || "mkv", other: () => !last || last.other !== false };
 })();

@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -293,6 +294,15 @@ func (s *webServer) runJob(ctx context.Context, j *webJob, emit func(job.Event))
 	if j.Opts.Music {
 		st.ForMusic()
 	}
+	if j.Opts.Other != nil {
+		st.Other = *j.Opts.Other
+	}
+	switch j.Opts.Format {
+	case "mkv", "mp4":
+		st.MP4, st.SRTOnly = j.Opts.Format == "mp4", false
+	case "srt":
+		st.SRTOnly = true
+	}
 	if j.Opts.Keep != nil {
 		keep, err := parseKeepSubtitles(*j.Opts.Keep)
 		if err != nil {
@@ -495,6 +505,8 @@ func (s *webServer) state(w http.ResponseWriter, r *http.Request) {
 		"model":         cfg.Model,
 		"translateTo":   cfg.TranslateTo,
 		"keepSubtitles": cfg.KeepSubtitles,
+		"format":        map[bool]string{true: "srt", false: cfg.Container}[cfg.SRTOnly],
+		"other":         cfg.OtherLanguages,
 		"outputs":       map[string]any{"container": cfg.Container, "srtOnly": cfg.SRTOnly, "folder": cfg.OutputFolder},
 	})
 }
@@ -751,7 +763,19 @@ func (s *webServer) subtitles(w http.ResponseWriter, r *http.Request) {
 	if tracks == nil {
 		tracks = []media.SubtitleTrack{}
 	}
-	writeJSON(w, map[string]any{"tracks": tracks, "files": files})
+	// The audio tracks as the file names them, the best of every language
+	// ticked; "Listen closely" (analyse) hears which language is spoken.
+	var audio []media.Track
+	for i, st := range info.Audio() {
+		audio = append(audio, media.Track{Ordinal: i, Stream: st, Lang: st.Lang()})
+	}
+	best := media.BestPerLanguage(audio)
+	sound := []job.TrackInfo{}
+	for _, t := range audio {
+		sound = append(sound, job.TrackInfo{Ordinal: t.Ordinal + 1, Label: t.Stream.Label(false), LabelDE: t.Stream.Label(true),
+			Tag: t.Lang, Side: t.Stream.SideTrack(), Suggested: slices.Contains(best, t.Ordinal)})
+	}
+	writeJSON(w, map[string]any{"tracks": tracks, "files": files, "audio": sound, "video": info.HasVideo()})
 }
 
 // globEscape escapes the characters filepath.Glob would read as a pattern

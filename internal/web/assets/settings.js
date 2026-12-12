@@ -15,9 +15,16 @@ const Settings = (() => {
     auto: "Like the system", en: "English", de: "Deutsch",
     fast: "fast (small, 260 MB)", balanced: "balanced (large-v3-turbo, 870 MB)", best: "best (large-v3, 1.1 GB, translates)",
     mkv: "MKV (keeps every track)", mp4: "MP4 (plays everywhere)",
+    all: "Keep all", new: "Only the new ones",
   };
 
-  async function open() {
+  // Settings that are clicked instead of typed (pick.js).
+  const PICK = {
+    translateTo: (info, v, set) => Pick.langs(info, { value: v, onChange: set }),
+    keepSubtitles: (info, v, set) => Pick.keep(info, { value: v, onChange: set }),
+  };
+
+  async function open(info) {
     let data;
     try { data = await get("/api/settings"); } catch (err) { toast(T(err.msg), true); return; }
     const values = {};
@@ -50,6 +57,20 @@ const Settings = (() => {
         pages[s.group].append(h("div", { class: "setting" },
           h("label", { class: "check" }, control, h("span", {}, T(s.label), h("span", { class: "hint", text: T(s.comment) })))));
       } else {
+        if (PICK[s.key] && info) {
+          control = PICK[s.key](info, s.value, (v) => { values[s.key] = v; });
+          pages[s.group].append(h("div", { class: "setting" },
+            h("div", { class: "field" }, h("span", {}, T(s.label), def), control, h("span", { class: "hint", text: T(s.comment) }))));
+          controls[s.key] = control;
+          continue;
+        }
+        if (s.choices && s.choices.length <= 4) {
+          control = Pick.chips(s.choices.map((c) => ({ value: c, label: CHOICES[c] ? T(CHOICES[c]) : c })), { value: [s.value], onChange: ([v]) => { values[s.key] = v; } });
+          pages[s.group].append(h("div", { class: "setting" },
+            h("div", { class: "field" }, h("span", {}, T(s.label), def), control, h("span", { class: "hint", text: T(s.comment) }))));
+          controls[s.key] = control;
+          continue;
+        }
         if (s.choices) {
           control = h("select", {}, s.choices.map((c) => h("option", { value: c, selected: c === s.value || undefined, text: CHOICES[c] ? T(CHOICES[c]) : c })));
           if (!s.choices.includes(s.value)) control.append(h("option", { value: s.value, selected: true, text: s.value }));

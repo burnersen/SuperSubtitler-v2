@@ -43,10 +43,10 @@ The first start downloads the speech engine, FFmpeg and a speech model once (abo
 
 ## 🎬 Use it
 
-<p align="center"><img src="docs/screenshots/add-en.png" alt="Adding videos: folder browser, language, speech model, translation" width="760"></p>
+<p align="center"><img src="docs/screenshots/add-en.png" alt="Adding videos: pick what to use from the video and click what you want to get" width="760"></p>
 
 1. Start SuperSubtitler-v2. Its page opens in your browser.
-2. Click **Add videos**, pick videos or whole folders, **Start**.
+2. Click **Add videos** and pick videos or whole folders. For one video you click what to use (which audio track, or subtitles that are there) and what you want: subtitle languages (German and English first), MKV, MP4 or only `.srt`. A line at the bottom says in plain words what you will get. **Start**.
 3. Done. You get `film.en.srt` (one per language spoken) and `film.subbed.mkv` with the subtitles inside, next to the video.
 
 > 💜 **Using SuperSubtitler-v2 and happy with it?** A ⭐ on GitHub is the easiest way to let me know,
@@ -77,7 +77,7 @@ The first start downloads the speech engine, FFmpeg and a speech model once (abo
 
 <p align="center"><img src="docs/screenshots/settings-en.png" alt="Settings of the page" width="760"></p>
 
-Start the program and its page opens in your browser: a queue with the progress of every video, a folder browser of this computer, the choice of audio tracks, every setting with its explanation, in German or English. Everything that runs can be stopped and shows what it does right now: listening to the audio tracks, downloads, videos in the queue. Videos this program made (`name.subbed.mkv`) are shown greyed out with "already has subtitles" and are never worked on again. Under **Appearance** you choose the size of the page, light, dark or black, an accent colour and the corners.
+Start the program and its page opens in your browser: everything is clicked, no codes to type; a queue with the progress of every video, a folder browser of this computer, the choice of audio tracks, every setting with its explanation, in German or English. Everything that runs can be stopped and shows what it does right now: listening to the audio tracks, downloads, videos in the queue. Videos this program made (`name.subbed.mkv`) are shown greyed out with "already has subtitles" and are never worked on again. Under **Appearance** you choose the size of the page, light, dark or black, an accent colour and the corners.
 
 The page listens on `127.0.0.1` only, never on the network, and only the browser tab the program opened may use it. **Another browser** on the same computer: press "Open in another browser" at the bottom of the page and paste the address it shows there, or run `SuperSubtitler-v2 link` (the address holds a key; without it the page says "forbidden").
 
