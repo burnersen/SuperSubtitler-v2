@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -192,4 +193,49 @@ func (s Stream) Lossless() bool {
 func (s Stream) bitRate() int {
 	n, _ := strconv.Atoi(s.BitRate) // ignore: 0 when unknown
 	return n
+}
+
+// textSubtitleCodecs are subtitle formats that hold text (and can be
+// translated); pictures (PGS, DVD, DVB) cannot.
+var textSubtitleCodecs = []string{"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
+
+// SubtitleTrack is a subtitle stream of the file; N counts the subtitle
+// streams from 1, as FFmpeg's "0:s:N-1".
+type SubtitleTrack struct {
+	N      int    `json:"n"`
+	Lang   string `json:"lang"`
+	Title  string `json:"title"`
+	Codec  string `json:"codec"`
+	Text   bool   `json:"text"`   // text, not pictures: it can be translated
+	Forced bool   `json:"forced"` // only the foreign-language parts
+}
+
+// Subtitles lists the subtitle streams.
+func (i *Info) Subtitles() []SubtitleTrack {
+	var out []SubtitleTrack
+	for _, s := range i.Streams {
+		if s.CodecType != "subtitle" {
+			continue
+		}
+		out = append(out, SubtitleTrack{
+			N: len(out) + 1, Lang: s.Lang(), Title: s.Title(), Codec: s.CodecName,
+			Text: slices.Contains(textSubtitleCodecs, s.CodecName), Forced: s.Disposition["forced"] == 1,
+		})
+	}
+	return out
+}
+
+// ExtractSubtitle writes subtitle stream n (from 1) of path as SRT.
+func ExtractSubtitle(ctx context.Context, t Tools, path string, n int, out string) error {
+	var errOut bytes.Buffer
+	err := proc.Run(ctx, proc.Options{Stderr: &errOut}, t.FFmpeg, "-nostdin", "-y", "-v", "error",
+		"-i", path, "-map", fmt.Sprintf("0:s:%d", n-1), "-c:s", "srt", "-f", "srt", out)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return userr.New(fmt.Errorf("%w: %s", err, strings.TrimSpace(errOut.String())),
+			fmt.Sprintf("Cannot read subtitle track %d of %s", n, path), "Only subtitles made of text can be translated, not pictures (PGS, DVD).")
+	}
+	return nil
 }

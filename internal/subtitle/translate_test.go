@@ -39,3 +39,22 @@ func TestHalfSentencesAreTranslatedTogether(t *testing.T) {
 		t.Errorf("dialogue %q", out[2].Lines)
 	}
 }
+
+func TestAnExistingSRTIsReadWithItsTimes(t *testing.T) {
+	srt := "\ufeff1\r\n00:00:01,500 --> 00:00:03,250\r\n<i>Hello,</i>\r\n{\\an8}world.\r\n\r\n2\r\n00:01:02.05 --> 00:01:04,000 X1:10\r\n- Who?\r\n- Me.\r\n\r\n"
+	cues := ParseSRT(srt)
+	if len(cues) != 2 {
+		t.Fatalf("%d cues: %+v", len(cues), cues)
+	}
+	if cues[0].Start != 1.5 || cues[0].End != 3.25 || strings.Join(cues[0].Lines, "|") != "Hello,|world." {
+		t.Errorf("first cue %+v", cues[0])
+	}
+	if cues[1].Start != 62.05 || !isDialogue(cues[1]) {
+		t.Errorf("second cue %+v", cues[1])
+	}
+	units := Units(cues)
+	out := ApplyTranslationsKeepTimes(cues, units, []string{"Hallo, Welt.", "Wer?", "Ich."}, DefaultLayout())
+	if len(out) != 2 || out[0].Start != 1.5 || out[0].End != 3.25 || out[1].End != 64 {
+		t.Errorf("times changed: %+v", out)
+	}
+}

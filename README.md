@@ -66,6 +66,8 @@ The first start downloads the speech engine, FFmpeg and a speech model once (abo
 - **MKV or MP4:** a copy of the video with every track kept and the new subtitles inside, with their language set. Or only the `.srt` files.
 - **Watched folder:** every video that lands in a folder you choose gets subtitles by itself.
 - **Subtitles in your language:** it translates the subtitles into other languages too, for example German subtitles for an English film (`-to:de`, or "Also subtitles in" on the page). The translator (MADLAD-400 by Google, about 400 languages) is downloaded once, only when you use it. The speech model can also write English subtitles for anything directly.
+- **Translate subtitles that are there:** a video that already has good subtitles (a track or an `.srt` next to it) gets them in other languages, line by line with the same times, without hearing the sound ("Translate existing subtitles" on the page, or `-fromsub`).
+- **Music and concerts:** with "Music or concert" (or `-music`) the sung text gets subtitles too.
 - **You choose the subtitle tracks:** keep the old subtitle tracks of the video, only the new ones, or only certain languages. Audio tracks always stay.
 - **Processor or graphics card:** runs on any processor; any graphics card with a Vulkan driver (NVIDIA, AMD, Intel) makes it much faster.
 - **Your files are safe:** the video is never changed; results are written next to it. Nothing is uploaded anywhere, the page runs on this computer only.
@@ -97,6 +99,8 @@ SuperSubtitler-v2 uninstall           out again (settings and models stay)
 |---|---|
 | `-lang:de` | The language spoken (skips the detection) |
 | `-to:de` | Also subtitles in these languages, translated (`-to:de,fr`; `-to:none` for none) |
+| `-fromsub:2` | Translate the subtitle track 2 of the video (or an `.srt` file: `-fromsub:film.en.srt`) instead of hearing the sound; needs `-to` |
+| `-music` | Music or a concert: the silence filter is off, so sung text is heard too |
 | `-translate` | Subtitles in English, whatever is spoken (by the speech model) |
 | `-track:1,3` | Only these audio tracks (counted from 1) |
 | `-channel:2` | Only this channel of the track (counted from 0) |

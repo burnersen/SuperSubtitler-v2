@@ -162,6 +162,17 @@ func wrapTranslation(text string, s Layout) []string {
 // ApplyTranslations builds the translated cues: same times, new lines. out
 // holds the translation of every unit, in order.
 func ApplyTranslations(cues []Cue, units []Unit, out []string, s Layout) []Cue {
+	return applyTranslations(cues, units, out, s, false)
+}
+
+// ApplyTranslationsKeepTimes is ApplyTranslations for subtitles that were
+// there already (a track of the video, an .srt): their times are kept
+// exactly as they are.
+func ApplyTranslationsKeepTimes(cues []Cue, units []Unit, out []string, s Layout) []Cue {
+	return applyTranslations(cues, units, out, s, true)
+}
+
+func applyTranslations(cues []Cue, units []Unit, out []string, s Layout, keepTimes bool) []Cue {
 	res := make([]Cue, len(cues))
 	for i, c := range cues {
 		res[i] = Cue{Start: c.Start, End: c.End, Speaker: c.Speaker}
@@ -189,6 +200,8 @@ func ApplyTranslations(cues []Cue, units []Unit, out []string, s Layout) []Cue {
 			kept = append(kept, c)
 		}
 	}
-	enforceTiming(kept, s)
+	if !keepTimes {
+		enforceTiming(kept, s)
+	}
 	return kept
 }

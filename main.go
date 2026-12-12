@@ -93,6 +93,8 @@ type options struct {
 	lang        string
 	translate   bool
 	to          *string // -to: languages to translate into; nil the setting
+	fromSub     string  // -fromsub: subtitle track number or .srt file
+	music       bool    // -music: hear everything, sung text too
 	tracks      []int
 	channel     int
 	model       string
@@ -206,6 +208,8 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	fs.BoolVar(&opts.debug, "debug", false, "write more details to the log file")
 	fs.StringVar(&opts.lang, "lang", "", "the spoken language, e.g. -lang de (skips the detection)")
 	fs.BoolVar(&opts.translate, "translate", false, "subtitles in English, whatever the language spoken")
+	fs.BoolVar(&opts.music, "music", false, "music or a concert: the silence filter is off for these files, so sung text is heard too")
+	fs.StringVar(&opts.fromSub, "fromsub", "", "translate these subtitles instead of hearing the sound: a subtitle track (-fromsub 2) or an .srt file; needs -to")
 	to := fs.String("to", "-", "also subtitles in these languages, e.g. -to de or -to de,fr (translated; default from the settings, -to none for none)")
 	trackList := fs.String("track", "", "audio track(s) to subtitle, e.g. -track 2 or -track 1,3 (default: the best of every language)")
 	fs.IntVar(&opts.channel, "channel", -1, "listen only to this physical channel of the track (0 = first)")

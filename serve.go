@@ -289,6 +289,10 @@ func (s *webServer) runJob(ctx context.Context, j *webJob, emit func(job.Event))
 		}
 		st.TranslateTo = splitList(codes)
 	}
+	st.FromSubtitle = fromSubtitle(j.Opts.FromSub)
+	if j.Opts.Music {
+		st.Silence = false // the silence filter does not hear singing
+	}
 	if j.Opts.Keep != nil {
 		keep, err := parseKeepSubtitles(*j.Opts.Keep)
 		if err != nil {
@@ -327,6 +331,7 @@ func (s *webServer) routes() http.Handler {
 	mux.HandleFunc("/api/jobs/retry", requireJSON(s.jobAction(s.q.retry)))
 	mux.HandleFunc("/api/jobs/clear", requireJSON(func(w http.ResponseWriter, r *http.Request) { s.q.clear(); writeJSON(w, map[string]bool{"ok": true}) }))
 	mux.HandleFunc("/api/analyse", requireJSON(s.analyse))
+	mux.HandleFunc("GET /api/subtitles", s.subtitles)
 	mux.HandleFunc("GET /api/analyse/state", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		st := s.look
@@ -711,4 +716,49 @@ func (s *webServer) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// subtitles lists what a video brings that can be translated: its subtitle
+// tracks and .srt files next to it (film.srt, film.en.srt ...).
+func (s *webServer) subtitles(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	s.mu.Lock()
+	rt := s.rt
+	s.mu.Unlock()
+	ff, fp, err := rt.FFmpeg(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	info, err := media.Probe(r.Context(), media.Tools{FFmpeg: ff, FFprobe: fp}, path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	type srtFile struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+		Lang string `json:"lang"`
+	}
+	files := []srtFile{}
+	base := strings.TrimSuffix(path, filepath.Ext(path))
+	if matches, err := filepath.Glob(globEscape(base) + "*.srt"); err == nil {
+		for _, m := range matches {
+			files = append(files, srtFile{Path: m, Name: filepath.Base(m), Lang: job.SRTLang(m)})
+		}
+	}
+	tracks := info.Subtitles()
+	if tracks == nil {
+		tracks = []media.SubtitleTrack{}
+	}
+	writeJSON(w, map[string]any{"tracks": tracks, "files": files})
+}
+
+// globEscape escapes the characters filepath.Glob would read as a pattern
+// (not on Windows, where the backslash separates folders).
+func globEscape(s string) string {
+	if os.PathSeparator == '\\' {
+		return s
+	}
+	return strings.NewReplacer("*", `\*`, "?", `\?`, "[", `\[`).Replace(s)
 }

@@ -22,8 +22,9 @@ type Layout struct {
 	MaxCPS          float64 // characters per second, soft
 	MinDurMs        int
 	MaxDurMs        int
-	MinGapMs        int // between two subtitles, against flicker
-	GapSplitMs      int // a pause this long starts a new subtitle
+	MinGapMs        int  // between two subtitles, against flicker
+	GapSplitMs      int  // a pause this long starts a new subtitle
+	KeepTimes       bool // translations of existing subtitles keep their times
 }
 
 // DefaultLayout is SuperSubtitler's tested default.

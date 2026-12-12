@@ -27,11 +27,16 @@ const Browse = (() => {
     const modelSel = h("select", {}, h("option", { value: "", text: T("As in the settings") + (App.model() ? " (" + App.model() + ")" : "") }),
       info.models.map((m) => h("option", { value: m.key, text: T(m.name) + " (" + UI.size(m.size) + ")" })));
     const force = h("input", { type: "checkbox" });
+    const music = h("input", { type: "checkbox" });
     const toInput = h("input", { type: "text", value: App.translateTo(), placeholder: T("e.g. de or de,fr"), spellcheck: "false" });
     const keepInput = h("input", { type: "text", value: App.keepSubtitles(), placeholder: T("all, new or de,en"), spellcheck: "false" });
     const tracksBox = h("div", {});
     let tracks = null; // chosen 1-based tracks after "Choose audio tracks"
     const tracksBtn = h("button", { type: "button", class: "ghost", text: T("Choose audio tracks …") });
+    // Translate subtitles that are there already instead of hearing the sound.
+    const subsBtn = h("button", { type: "button", class: "ghost", text: T("Translate existing subtitles …") });
+    const subsBox = h("div", {});
+    let fromSub = "";
     const start = h("button", { type: "button", class: "primary", text: T("Start") });
 
     function showCount() {
@@ -40,7 +45,8 @@ const Browse = (() => {
       const one = chosen.size === 1 && ![...chosen.keys()][0].endsWith("/") && current && current.files.some((f) => chosen.has(f.path));
       if (looking) return;
       tracksBtn.disabled = !one;
-      if (!one) { tracks = null; tracksBox.replaceChildren(); }
+      subsBtn.disabled = !one;
+      if (!one) { tracks = null; tracksBox.replaceChildren(); fromSub = ""; subsBox.replaceChildren(); }
     }
 
     function entry(e, isDir) {
@@ -101,6 +107,39 @@ const Browse = (() => {
       go(current.path);
     });
 
+    subsBtn.addEventListener("click", async () => {
+      const path = [...chosen.keys()][0];
+      subsBtn.disabled = true;
+      let l;
+      try {
+        l = await get("/api/subtitles?path=" + encodeURIComponent(path));
+      } catch (err) {
+        subsBox.replaceChildren(errorBox(err));
+        subsBtn.disabled = false;
+        return;
+      }
+      subsBtn.disabled = false;
+      const list = h("ul", { class: "tracks" });
+      const choice = (value, label, hint, usable) => {
+        const r = h("input", { type: "radio", name: "fromsub", value, checked: value === fromSub || undefined, disabled: !usable || undefined });
+        r.addEventListener("change", () => { fromSub = value; });
+        list.append(h("li", {}, h("label", { class: "check" }, r, h("span", {}, label, hint ? h("span", { class: "hint", text: hint }) : null))));
+      };
+      choice("", T("No: hear the sound and write down what is said"), "", true);
+      for (const t of l.tracks) {
+        const name = (t.lang ? langName(info, t.lang) : T("unknown language")) + (t.title ? " · " + t.title : "") + (t.forced ? " · " + T("forced") : "");
+        choice("#" + t.n, h("span", {}, h("strong", { text: T("Subtitle track {n}", { n: t.n }) + ": " }), name),
+          t.text ? "" : T("Pictures ({codec}), cannot be translated", { codec: t.codec }), t.text);
+      }
+      for (const f of l.files) {
+        choice(f.path, h("span", {}, h("strong", { text: T("File") + ": " }), f.name), f.lang ? langName(info, f.lang) : "", true);
+      }
+      const none = l.tracks.length === 0 && l.files.length === 0;
+      subsBox.replaceChildren(
+        h("p", { class: "hint", text: none ? T("This video has no subtitles, and there is no .srt file next to it.") : T("The chosen subtitles are translated into the languages of 'Also subtitles in', with their times as they are. No sound is heard, so it is quick.") }),
+        list);
+    });
+
     let looking = null; // the AbortController while tracks are listened to
     tracksBtn.addEventListener("click", async () => {
       const path = [...chosen.keys()][0];
@@ -159,7 +198,7 @@ const Browse = (() => {
     });
 
     start.addEventListener("click", async () => {
-      const opts = { lang: langSel.value, translate: translate.checked, model: modelSel.value, force: force.checked, tracks: tracks || [], to: toInput.value.trim(), keep: keepInput.value.trim() || "all" };
+      const opts = { lang: langSel.value, translate: translate.checked, model: modelSel.value, force: force.checked, music: music.checked, tracks: tracks || [], to: toInput.value.trim(), keep: keepInput.value.trim() || "all", fromSub };
       start.disabled = true;
       try {
         const r = await post("/api/jobs", { paths: [...chosen.keys()], opts });
@@ -184,8 +223,9 @@ const Browse = (() => {
         h("label", { class: "check" }, translate, h("span", {}, T("Subtitles in English"), h("span", { class: "hint", text: T("Translated by the speech model, whatever language is spoken.") }))),
         h("label", { class: "field" }, h("span", {}, T("Also subtitles in"), h("span", { class: "hint", text: T("Translated from what is spoken (MADLAD-400). Empty: only the spoken language.") })), toInput),
         h("label", { class: "field" }, h("span", {}, T("Subtitles in the new video"), h("span", { class: "hint", text: T("all: the old and the new ones; new: only the new ones; or languages like de,en. Audio tracks always stay.") })), keepInput),
+        h("label", { class: "check" }, music, h("span", {}, T("Music or concert: subtitle the singing too"), h("span", { class: "hint", text: T("The silence filter is off for this file, so sung text is heard too. Takes a bit longer.") }))),
         h("label", { class: "check" }, force, h("span", {}, T("Again, even when subtitles are there"))),
-        h("div", { class: "row" }, tracksBtn), tracksBox),
+        h("div", { class: "row" }, tracksBtn, subsBtn), tracksBox, subsBox),
       h("div", { class: "dialog-buttons" }, h("button", { type: "button", class: "ghost", text: T("Cancel"), onclick: closeDialog }), start),
     ], { wide: true, onClose: () => { if (looking) looking.abort(); } });
     showCount();

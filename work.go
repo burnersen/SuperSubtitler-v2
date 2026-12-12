@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -99,6 +100,10 @@ func work(ctx context.Context, cfg config, paths appPaths, opts options, out *ou
 	s.Language, s.Translate, s.Tracks, s.Channel, s.Force = opts.lang, opts.translate, opts.tracks, opts.channel, opts.force
 	if opts.to != nil {
 		s.TranslateTo = splitList(*opts.to)
+	}
+	s.FromSubtitle = fromSubtitle(opts.fromSub)
+	if opts.music {
+		s.Silence = false // the silence filter does not hear singing
 	}
 
 	failed := 0
@@ -300,4 +305,17 @@ func splitList(v string) []string {
 		return nil
 	}
 	return strings.Split(v, ",")
+}
+
+// fromSubtitle turns -fromsub 2 into "#2" (the second subtitle track);
+// anything else is the path of an .srt file.
+func fromSubtitle(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return ""
+	}
+	if _, err := strconv.Atoi(strings.TrimPrefix(v, "#")); err == nil {
+		return "#" + strings.TrimPrefix(v, "#")
+	}
+	return v
 }

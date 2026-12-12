@@ -62,6 +62,8 @@ Beim ersten Start werden die Sprach-Engine, FFmpeg und ein Sprachmodell einmal h
 - **Findet die Stimmen:** bei 5.1 und 7.1 sitzen die Stimmen auf dem Center-Kanal, den nimmt es. Sind die Kanäle vertauscht, hört es sie einzeln an und nimmt den mit den Stimmen.
 - **Exaktes Timing:** die Untertitel erscheinen, wenn gesprochen wird, auf das Wort genau, auch ganz am Anfang des Films.
 - **Untertitel in deiner Sprache:** es übersetzt auch in andere Sprachen, zum Beispiel deutsche Untertitel für einen englischen Film (`-to:de`, oder "Auch Untertitel in" auf der Seite, z. B. `de,ru`). Der Übersetzer (MADLAD-400 von Google, etwa 400 Sprachen) wird nur geladen, wenn du ihn nutzt.
+- **Vorhandene Untertitel übersetzen:** ein Video, das schon gute Untertitel hat (eine Spur oder eine `.srt` daneben), bekommt sie in anderen Sprachen, Zeile für Zeile mit denselben Zeiten, ohne den Ton zu hören ("Vorhandene Untertitel übersetzen" auf der Seite, oder `-fromsub`).
+- **Musik und Konzerte:** mit "Musik oder Konzert" (oder `-music`) bekommt auch der gesungene Text Untertitel.
 - **Du wählst die Untertitelspuren:** die alten Untertitel des Videos behalten, nur die neuen, oder nur bestimmte Sprachen. Tonspuren bleiben immer.
 - **Saubere Untertitel:** ein Stillefilter verhindert Erfundenes in Musik und Pausen, ein Reiniger entfernt typische Reste ("Untertitel von …"). Die Liste ist eine Textdatei zum Erweitern.
 - **MKV oder MP4:** eine Kopie des Videos mit allen Spuren und den neuen Untertiteln, mit gesetzter Sprache. Oder nur die `.srt`-Dateien.
@@ -94,6 +96,8 @@ SuperSubtitler-v2 uninstall           wieder entfernen (Einstellungen und Modell
 |---|---|
 | `-lang:de` | Die gesprochene Sprache (überspringt die Erkennung) |
 | `-to:de` | Auch Untertitel in diesen Sprachen, übersetzt (`-to:de,ru`; `-to:none` für keine) |
+| `-fromsub:2` | Die Untertitelspur 2 des Videos übersetzen (oder eine `.srt`-Datei: `-fromsub:film.en.srt`), statt den Ton zu hören; braucht `-to` |
+| `-music` | Musik oder Konzert: der Stillefilter ist aus, so wird auch gesungener Text gehört |
 | `-translate` | Untertitel auf Englisch, egal was gesprochen wird (durch das Sprachmodell) |
 | `-track:1,3` | Nur diese Tonspuren (ab 1 gezählt) |
 | `-channel:2` | Nur dieser Kanal der Spur (ab 0 gezählt) |

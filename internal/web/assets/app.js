@@ -59,6 +59,8 @@ const App = (() => {
     const line = h("div", { class: "job-line" }, badge(j.state));
     if (j.watched) line.append(h("span", { class: "badge", text: T("watched folder") }));
     if (j.opts && j.opts.translate) line.append(h("span", { class: "badge", text: T("in English") }));
+    if (j.opts && j.opts.music) line.append(h("span", { class: "badge", text: T("music") }));
+    if (j.opts && j.opts.fromSub) line.append(h("span", { class: "badge", text: T("from subtitles") }));
     if (j.opts && j.opts.to) line.append(h("span", { class: "badge", text: T("also {langs}", { langs: j.opts.to }) }));
     if (j.state === "running") {
       line.append(h("span", { class: "muted", text: stageText(j, dl) }));

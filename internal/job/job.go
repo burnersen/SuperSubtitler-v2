@@ -32,6 +32,7 @@ type Settings struct {
 	Language     string     // forced source language; "" detect
 	Translate    bool       // subtitles in English (Whisper's own translation)
 	TranslateTo  []string   // also subtitles in these languages (MADLAD-400), codes like "de"
+	FromSubtitle string     // translate these subtitles instead of hearing the sound: "#2" (2nd subtitle track) or an .srt file
 	Tracks       []int      // audio ordinals; nil: the best of every language
 	Channel      int        // a single physical channel; -1 the usual mix
 	MP4          bool       // MP4 instead of MKV
@@ -314,6 +315,10 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 			return nil, userr.New(err, "Cannot create the folder "+s.OutDir, "Check the setting of the output folder.")
 		}
 	}
+	if s.FromSubtitle != "" {
+		// Translating what is there: an earlier result does not count.
+		return r.fromSubtitle(ctx, path, base, s, emit)
+	}
 	if !s.Force {
 		if done := existing(base); len(done) > 0 {
 			return &Result{Subtitles: done, Skipped: true}, nil
@@ -504,6 +509,109 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 	return res, nil
 }
 
+// fromSubtitle translates subtitles that are there already (a text track
+// of the video or an .srt file) into s.TranslateTo, with their times as
+// they are: no sound is heard.
+func (r *Runner) fromSubtitle(ctx context.Context, path, base string, s Settings, emit func(Event)) (*Result, error) {
+	if len(s.TranslateTo) == 0 {
+		return nil, userr.New(nil, "No language to translate the subtitles into",
+			"Fill in \"Also subtitles in\" (like de or de,fr), or the setting translateTo.")
+	}
+	emit(Event{Stage: StagePrepare, Text: "Getting FFmpeg ready"})
+	ff, fp, err := r.RT.FFmpeg(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tools := media.Tools{FFmpeg: ff, FFprobe: fp}
+	info, err := media.Probe(ctx, tools, path)
+	if err != nil {
+		return nil, err
+	}
+	src, srcLang := s.FromSubtitle, ""
+	if n, ok := strings.CutPrefix(s.FromSubtitle, "#"); ok {
+		k, err := strconv.Atoi(n)
+		subs := info.Subtitles()
+		if err != nil || k < 1 || k > len(subs) {
+			return nil, userr.New(err, fmt.Sprintf("%s has no subtitle track %s", filepath.Base(path), n),
+				fmt.Sprintf("It has %d subtitle track(s).", len(subs)))
+		}
+		if !subs[k-1].Text {
+			return nil, userr.New(nil, fmt.Sprintf("Subtitle track %d of %s is made of pictures (%s)", k, filepath.Base(path), subs[k-1].Codec),
+				"Only subtitles made of text can be translated. Choose another track, or let the sound be heard.")
+		}
+		work, done, err := r.workDir()
+		if err != nil {
+			return nil, err
+		}
+		defer done()
+		src, srcLang = filepath.Join(work, "source.srt"), subs[k-1].Lang
+		emit(Event{Stage: StagePrepare, Text: fmt.Sprintf("Reading subtitle track %d", k)})
+		if err := media.ExtractSubtitle(ctx, tools, path, k, src); err != nil {
+			return nil, err
+		}
+	} else {
+		srcLang = SRTLang(src)
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return nil, userr.New(err, "Cannot read the subtitles "+src, "Check the name and the folder.")
+	}
+	cues := subtitle.ParseSRT(string(data))
+	if len(cues) == 0 {
+		return nil, userr.New(nil, "No subtitles found in "+filepath.Base(src), "Is it an SRT file with text?")
+	}
+	r.Log.Info("translating existing subtitles", "file", path, "from", s.FromSubtitle, "lang", srcLang, "cues", len(cues))
+	s.Layout.KeepTimes = true
+	more, err := r.translate(ctx, s, []madeTrack{{lang: srcLang, cues: cues}}, emit)
+	if err != nil {
+		return nil, err
+	}
+	res := &Result{}
+	used := map[string]int{}
+	var subs []media.Subtitle
+	for i, t := range more {
+		srt, err := writeSubtitle(base, t.lang, used, t.cues)
+		if err != nil {
+			return nil, err
+		}
+		res.Subtitles = append(res.Subtitles, srt)
+		subs = append(subs, media.Subtitle{Path: srt, Lang: t.lang, Title: lang.Name(t.lang, false) + " (translated, SuperSubtitler-v2)", Default: i == 0})
+	}
+	if len(more) == 0 {
+		res.Notes = append(res.Notes, "The subtitles are in the wanted language already; nothing to translate")
+	}
+	if info.HasVideo() && !s.SRTOnly && len(s.Keep.Subs(subs)) > 0 {
+		emit(Event{Stage: StageWrite, Text: "Writing the video with the subtitles"})
+		mp4 := s.MP4
+		if mp4 {
+			if why := media.MP4Problems(info.Streams); len(why) > 0 {
+				mp4 = false
+				res.Notes = append(res.Notes, media.ContainerNote(why))
+			}
+		}
+		ext := ".subbed.mkv"
+		if mp4 {
+			ext = ".subbed.mp4"
+		}
+		video := base + ext
+		if err := media.Mux(ctx, tools, info, subs, s.Keep, mp4, video); err != nil {
+			return res, err
+		}
+		res.Video = video
+	}
+	emit(Event{Stage: StageDone, Percent: 100, Text: "Done"})
+	return res, nil
+}
+
+// SRTLang guesses the language of an .srt file from its name: film.de.srt.
+func SRTLang(path string) string {
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		return lang.Code(name[i+1:])
+	}
+	return ""
+}
+
 // madeTrack is the subtitles of one language.
 type madeTrack struct {
 	lang string
@@ -568,7 +676,11 @@ func (r *Runner) translate(ctx context.Context, s Settings, made []madeTrack, em
 			return nil, err
 		}
 		r.Log.Info("translated", "from", src.lang, "to", to, "units", len(units))
-		out = append(out, madeTrack{lang: to, cues: subtitle.ApplyTranslations(src.cues, units, lines, s.Layout)})
+		apply := subtitle.ApplyTranslations
+		if s.Layout.KeepTimes {
+			apply = subtitle.ApplyTranslationsKeepTimes
+		}
+		out = append(out, madeTrack{lang: to, cues: apply(src.cues, units, lines, s.Layout)})
 	}
 	return out, nil
 }
