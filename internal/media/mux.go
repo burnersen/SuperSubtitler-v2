@@ -77,11 +77,12 @@ func (k Keep) keepsOld(s Stream) bool {
 	return k.lang(lang.Code(s.Tags["language"]))
 }
 
-// Subs is the new subtitles that go into the video.
+// Subs is the new subtitles that go into the video. A track of several
+// languages ("mul", the original track) has its own switch and always goes.
 func (k Keep) Subs(subs []Subtitle) []Subtitle {
 	var out []Subtitle
 	for _, s := range subs {
-		if k.lang(s.Lang) {
+		if s.Lang == "mul" || k.lang(s.Lang) {
 			out = append(out, s)
 		}
 	}

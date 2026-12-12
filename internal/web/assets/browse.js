@@ -29,7 +29,7 @@ const Browse = (() => {
 
     const lang = I18N.lang() === "de";
     // What comes out: prefilled from the settings, a change counts for these videos only.
-    const want = { lang: "", to: App.translateTo(), keep: App.keepSubtitles(), format: App.format(), model: "", music: false, other: App.other(), translate: false, force: false };
+    const want = { lang: "", to: App.translateTo(), keep: App.keepSubtitles(), format: App.format(), model: "", music: false, other: App.other(), original: App.original(), translate: false, force: false };
     const others = h("select", { class: "chip-more", "aria-label": T("Other language") },
       h("option", { value: "", text: T("Other …") }),
       [...info.languages].filter((l) => l.code !== "de" && l.code !== "en")
@@ -130,7 +130,7 @@ const Browse = (() => {
       if (fromSub) what = T("the chosen subtitles translated into {langs}", { langs: to.join(", ") || "—" });
       else {
         const spokenName = want.lang ? Pick.name(info, want.lang) : T("the spoken language");
-        what = T("subtitles in {lang}", { lang: spokenName }) + (want.translate ? ", " + Pick.name(info, "en") : "") + (to.length ? ", " + T("translated into {langs}", { langs: to.join(", ") }) : "");
+        what = T("subtitles in {lang}", { lang: spokenName }) + (want.translate ? ", " + Pick.name(info, "en") : "") + (to.length ? ", " + T("translated into {langs}", { langs: to.join(", ") }) : "") + (want.other && want.original && !want.translate ? ", " + T("Original if other languages come") : "");
       }
       const out = fileInfo && !fileInfo.video ? T("subtitles (.srt) and the text to read (.txt)") : want.format === "srt" ? T("only .srt files") : (want.format === "mp4" ? "MP4" : "MKV") + ", " +
         (want.keep === "all" ? T("old subtitle tracks stay") : want.keep === "new" ? T("only the new subtitle tracks") : T("subtitle tracks in {langs}", { langs: Pick.list(want.keep).map((c) => Pick.name(info, c)).join(", ") }));
@@ -288,7 +288,7 @@ const Browse = (() => {
       // A message when a video is done, also with the page in the background.
       if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
       const many = !chosenOne();
-      const opts = { lang: want.lang, translate: want.translate, model: want.model, force: want.force, music: want.music, other: want.other, format: want.format,
+      const opts = { lang: want.lang, translate: want.translate, model: want.model, force: want.force, music: want.music, other: want.other, original: want.original, format: want.format,
         tracks: tracks || [], to: many ? "" : want.to, keep: want.keep, fromSub };
       start.disabled = true;
       try {
@@ -317,6 +317,7 @@ const Browse = (() => {
         h("h3", { text: T("Extras") }),
         toggle("music", "Music or concert: subtitle the singing too", "The silence filter is off for this file, so sung text is heard too. Takes a bit longer."),
         toggle("other", "Translate parts in other languages", "An English song in a German film comes in German in the German subtitles."),
+        toggle("original", "Also an Original track", "Everything as it is said or sung, each part in its own language: the German talk in German, the English song in English."),
         toggle("translate", "English subtitles by the speech model", "Translated by the speech model, whatever language is spoken."),
         toggle("force", "Again, even when subtitles are there", "")),
       summaryLine,

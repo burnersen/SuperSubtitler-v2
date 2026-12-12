@@ -182,6 +182,9 @@ func Code(s string) string {
 // an MP4 as "undefined"), ISO 639-2/B in an MKV (Matroska's language
 // element). "und" for an unknown language.
 func TrackTag(code string, mp4 bool) string {
+	if code == "mul" {
+		return "mul" // several languages (ISO 639-2), the original track
+	}
 	l, ok := Find(code)
 	if !ok {
 		return "und"

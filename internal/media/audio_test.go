@@ -72,3 +72,12 @@ func TestMuxKeepsOnlyTheWantedSubtitles(t *testing.T) {
 		t.Fatalf("de,en: %s", langs)
 	}
 }
+
+func TestTheOriginalTrackGoesInWithAnyLanguageChoice(t *testing.T) {
+	src := &Info{Path: "in.mkv", Streams: []Stream{{Index: 0, CodecType: "video"}, {Index: 1, CodecType: "audio"}}}
+	subs := []Subtitle{{Path: "a.de.srt", Lang: "de"}, {Path: "a.original.srt", Lang: "mul"}, {Path: "a.fr.srt", Lang: "fr"}}
+	got := strings.Join(MuxArgs(src, ParseKeep("de").Subs(subs), ParseKeep("de"), false, "out.mkv"), " ")
+	if !strings.Contains(got, "-i a.original.srt") || !strings.Contains(got, "language=mul") || strings.Contains(got, "a.fr.srt") {
+		t.Fatalf("%s", got)
+	}
+}

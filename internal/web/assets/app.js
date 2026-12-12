@@ -254,5 +254,5 @@ const App = (() => {
   // The settings the Add dialog starts from: what is set there counts, the
   // dialog only overrides it for these videos.
   return { refresh, translateTo: () => (last && last.translateTo) || "", keepSubtitles: () => (last && last.keepSubtitles) || "all", model: () => (last && last.model) || "",
-    format: () => (last && last.format) || "mkv", other: () => !last || last.other !== false };
+    format: () => (last && last.format) || "mkv", other: () => !last || last.other !== false, original: () => !last || last.original !== false };
 })();

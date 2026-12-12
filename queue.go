@@ -35,17 +35,18 @@ const (
 
 // jobOptions are what the user chose for one file on the page.
 type jobOptions struct {
-	Lang      string  `json:"lang"`              // "" detect
-	Translate bool    `json:"translate"`         // subtitles in English
-	To        *string `json:"to,omitempty"`      // also in these languages "de,fr"; nil the setting
-	FromSub   string  `json:"fromSub,omitempty"` // translate these subtitles: "#2" or an .srt path
-	Keep      *string `json:"keep,omitempty"`    // subtitle tracks of the new video: all, new, "de,en"; nil the setting
-	Music     bool    `json:"music,omitempty"`   // music or a concert: hear everything, sung text too
-	Format    string  `json:"format,omitempty"`  // mkv, mp4 or srt (only the .srt files); "" the setting
-	Other     *bool   `json:"other,omitempty"`   // parts in other languages translated; nil the setting
-	Tracks    []int   `json:"tracks"`            // 1-based; empty: the best of every language
-	Model     string  `json:"model"`             // "" the setting
-	Force     bool    `json:"force"`             // again, even with results there
+	Lang      string  `json:"lang"`               // "" detect
+	Translate bool    `json:"translate"`          // subtitles in English
+	To        *string `json:"to,omitempty"`       // also in these languages "de,fr"; nil the setting
+	FromSub   string  `json:"fromSub,omitempty"`  // translate these subtitles: "#2" or an .srt path
+	Keep      *string `json:"keep,omitempty"`     // subtitle tracks of the new video: all, new, "de,en"; nil the setting
+	Music     bool    `json:"music,omitempty"`    // music or a concert: hear everything, sung text too
+	Format    string  `json:"format,omitempty"`   // mkv, mp4 or srt (only the .srt files); "" the setting
+	Other     *bool   `json:"other,omitempty"`    // parts in other languages translated; nil the setting
+	Original  *bool   `json:"original,omitempty"` // also a track with every part as heard; nil the setting
+	Tracks    []int   `json:"tracks"`             // 1-based; empty: the best of every language
+	Model     string  `json:"model"`              // "" the setting
+	Force     bool    `json:"force"`              // again, even with results there
 }
 
 type webJob struct {

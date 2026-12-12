@@ -299,6 +299,9 @@ func (s *webServer) runJob(ctx context.Context, j *webJob, emit func(job.Event))
 	if j.Opts.Other != nil {
 		st.Other = *j.Opts.Other
 	}
+	if j.Opts.Original != nil {
+		st.Original = *j.Opts.Original
+	}
 	switch j.Opts.Format {
 	case "mkv", "mp4":
 		st.MP4, st.SRTOnly = j.Opts.Format == "mp4", false
@@ -533,6 +536,7 @@ func (s *webServer) state(w http.ResponseWriter, r *http.Request) {
 		"keepSubtitles": cfg.KeepSubtitles,
 		"format":        map[bool]string{true: "srt", false: cfg.Container}[cfg.SRTOnly],
 		"other":         cfg.OtherLanguages,
+		"original":      cfg.OriginalTrack,
 		"outputs":       map[string]any{"container": cfg.Container, "srtOnly": cfg.SRTOnly, "folder": cfg.OutputFolder},
 	})
 }

@@ -34,6 +34,7 @@ type config struct {
 	SilenceThold    float64
 	SilencePadMs    int
 	OtherLanguages  bool
+	OriginalTrack   bool
 	BeamSize        int
 	Prompt          string
 	MaxCharsPerLine int
@@ -134,6 +135,9 @@ var settings = []setting{
 	{key: "otherLanguages", label: "Other languages", def: "true", group: "speech",
 		comment: "Other languages: a part in another language (an English song in a German film) is written down in its language and translated into the track's language (true or false).",
 		apply:   func(c *config, v string) (err error) { c.OtherLanguages, err = parseBool(v); return err }},
+	{key: "originalTrack", label: "Original track", def: "true", group: "speech",
+		comment: "Original track: when parts in other languages are heard, one more track has every part as it was said or sung, each in its own language (true or false).",
+		apply:   func(c *config, v string) (err error) { c.OriginalTrack, err = parseBool(v); return err }},
 	{key: "beamSize", label: "Guesses per word", def: "5", group: "speech",
 		comment: "How many guesses the engine weighs per word (1 to 10; more is a little better and slower).",
 		apply:   func(c *config, v string) (err error) { c.BeamSize, err = parseIntRange(v, 1, 10); return err }},
@@ -534,6 +538,8 @@ func settingValue(c config, key string) string {
 		return strconv.Itoa(c.SilencePadMs)
 	case "otherLanguages":
 		return strconv.FormatBool(c.OtherLanguages)
+	case "originalTrack":
+		return strconv.FormatBool(c.OriginalTrack)
 	case "beamSize":
 		return strconv.Itoa(c.BeamSize)
 	case "prompt":

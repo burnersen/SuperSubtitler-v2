@@ -39,6 +39,7 @@ const Settings = (() => {
     silenceFilter: "Subtitles only while someone speaks, nothing made up in music or silence.",
     silencePadMs: "Sound kept before and after speech.",
     otherLanguages: "An English song in a German film is written down and translated into German.",
+    originalTrack: "One more track with everything as it is said or sung, each part in its own language. Only when another language is heard.",
     beamSize: "More care is a little better and slower.",
     prompt: "Names, places and terms, so they are written right. Type one and press Enter.",
     maxCharsPerSecond: "A subtitle stays longer when it would be read faster.",

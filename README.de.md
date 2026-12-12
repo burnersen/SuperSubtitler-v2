@@ -65,6 +65,7 @@ Beim ersten Start werden die Sprach-Engine, FFmpeg und ein Sprachmodell einmal h
 - **Vorhandene Untertitel übersetzen:** ein Video, das schon gute Untertitel hat (eine Spur oder eine `.srt` daneben), bekommt sie in anderen Sprachen, Zeile für Zeile mit denselben Zeiten, ohne den Ton zu hören ("Vorhandene Untertitel übersetzen" auf der Seite, oder `-fromsub`).
 - **Andere Sprachen mitten in der Spur:** ein englisches Lied oder eine russische Szene in einem deutschen Film wird in seiner Sprache erkannt und für die deutschen Untertitel ins Deutsche übersetzt.
 - **Musik und Konzerte:** mit "Musik oder Konzert" (oder `-music`) bekommt auch der gesungene Text Untertitel, auch ein Lied in einer anderen Sprache.
+- **Originalspur:** kommt eine andere Sprache vor (ein englisches Lied in einer deutschen Show), bekommst du die Spur in ihrer Sprache (das Lied übersetzt) und eine Spur "Original" mit allem, wie es gesagt oder gesungen wurde, jede Stelle in ihrer Sprache (`name.original.srt`). Mit "Auch Untertitel in" kommen ganze Spuren in deinen Sprachen dazu, zum Beispiel Original, Deutsch und Englisch.
 - **Du wählst die Untertitelspuren:** die alten Untertitel des Videos behalten, nur die neuen, oder nur bestimmte Sprachen. Tonspuren bleiben immer.
 - **Saubere Untertitel:** ein Stillefilter verhindert Erfundenes in Musik und Pausen, ein Reiniger entfernt typische Reste ("Untertitel von …", Sendernamen). Seine Wörter bearbeitest du unter Einstellungen > Wörter aussortieren, und "Alte Liste übernehmen" liest die Liste von SuperSubtitler 1 ein.
 - **MKV oder MP4:** eine Kopie des Videos mit allen Spuren und den neuen Untertiteln, mit gesetzter Sprache. Oder nur die `.srt`-Dateien.
@@ -147,6 +148,7 @@ Alle Einstellungen findest du auf der Seite unter **Einstellungen**. Sie stehen 
 | `silenceThreshold` | `0.5` | Wie sicher der Stillefilter sein muss, dass er Sprache hört (0.1 bis 0.9; niedriger findet leise Sprache, höher ignoriert mehr Geräusche). |
 | `silencePadMs` | `200` | Millisekunden Ton, die vor und nach der Sprache bleiben (0 bis 2000). |
 | `otherLanguages` | `true` | Andere Sprachen: ein Stück in einer anderen Sprache (ein englisches Lied in einem deutschen Film) wird in seiner Sprache aufgeschrieben und in die Sprache der Tonspur übersetzt. |
+| `originalTrack` | `true` | Originalspur: kommen Stellen in anderen Sprachen vor, gibt es eine Spur mehr mit allem, wie es gesagt oder gesungen wurde, jede Stelle in ihrer Sprache. |
 | `beamSize` | `5` | Wie viele Versuche die Engine pro Wort abwägt (1 bis 10; mehr ist etwas besser und langsamer). |
 | `prompt` | `` | Wörter, die die Engine kennen soll: Namen, Orte, Begriffe (freiwillig). |
 | `maxCharsPerLine` | `42` | Längste Zeile eines Untertitels in Zeichen (20 bis 80). |
