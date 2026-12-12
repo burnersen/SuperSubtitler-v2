@@ -82,9 +82,9 @@ check(far == 0, f"film: {far} words more than 1 s off (none allowed)")
 # 2. A sentence over music: found, and on time.
 got = words(hear("music"))
 first = next((s for w, s in got if norm(w)), None)
-text = " ".join(w for w, _ in got).lower()
+text = " ".join(w.strip() for w, _ in got).lower()
 check(first is not None and abs(first - 12.08) <= 0.5, f"music: first word at {first} s (spoken at 12.08 s, 0.5 s allowed)")
-check(all(w in text for w in ("such a", "latin", "mother")), "music: the sentences over the music are written down")
+check(all(w in text for w in ("such a", "latin", "mother")), "music: the sentences over the music are written down: " + text)
 
 # 3. Another language inside the track: German from 40 s to 70 s in English.
 segs = hear("mix", "--other-languages")["segments"]
