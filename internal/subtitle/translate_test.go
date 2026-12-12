@@ -58,3 +58,12 @@ func TestAnExistingSRTIsReadWithItsTimes(t *testing.T) {
 		t.Errorf("times changed: %+v", out)
 	}
 }
+
+func TestTimesAreWrittenAsRead(t *testing.T) {
+	for _, s := range []string{"00:00:01,352", "00:01:31,250", "01:02:03,999"} {
+		cues := ParseSRT("1\n" + s + " --> 02:00:00,000\nHello.\n")
+		if len(cues) != 1 || srtTime(cues[0].Start) != s {
+			t.Errorf("%s came back as %v", s, cues)
+		}
+	}
+}

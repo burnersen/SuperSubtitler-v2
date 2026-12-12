@@ -10,6 +10,7 @@ package subtitle
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -400,7 +401,7 @@ func srtTime(sec float64) string {
 	if sec < 0 {
 		sec = 0
 	}
-	total := int(sec * 1000.0)
+	total := int(math.Round(sec * 1000)) // 1.352 is 1.35199… as a float
 	ms := total % 1000
 	total /= 1000
 	s := total % 60

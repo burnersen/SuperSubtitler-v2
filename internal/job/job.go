@@ -559,6 +559,9 @@ func (r *Runner) fromSubtitle(ctx context.Context, path, base string, s Settings
 			return nil, err
 		}
 	} else {
+		if _, err := os.Stat(src); err != nil && !filepath.IsAbs(src) {
+			src = filepath.Join(filepath.Dir(path), src) // a name next to the video
+		}
 		srcLang = SRTLang(src)
 	}
 	data, err := os.ReadFile(src)
