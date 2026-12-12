@@ -44,6 +44,7 @@ type File struct {
 	Build   string   `json:"build,omitempty"`
 	Source  string   `json:"source,omitempty"`
 	URLs    []string `json:"urls"`
+	Latest  string   `json:"latest,omitempty"` // the newest of the original, unchecked (Options.Newest)
 }
 
 // Model is a speech model; DTW names the engine's preset for exact word
@@ -112,8 +113,9 @@ type Progress func(what string, done, total int64)
 type Options struct {
 	Dir        string // where everything is kept: <data>/runtime
 	CheckFiles bool   // false: files put there by hand are taken unchecked
-	EnginePath string // an own whisper-cli; "" the pinned engine
+	EnginePath string // an own ssv2-engine; "" the pinned engine
 	FFmpegPath string // an own ffmpeg; "system" the one on the PATH; "" the pinned one
+	Newest     bool   // the newest FFmpeg and models of their original source, unchecked
 	Progress   Progress
 }
 
@@ -141,7 +143,7 @@ func exeName(name string) string {
 	return name
 }
 
-// Engine returns the path of whisper-cli.
+// Engine returns the path of ssv2-engine (engine/ssv2-engine.cpp).
 func (r *Runtime) Engine(ctx context.Context) (string, error) {
 	if r.opt.EnginePath != "" {
 		if _, err := os.Stat(r.opt.EnginePath); err != nil {
@@ -153,10 +155,10 @@ func (r *Runtime) Engine(ctx context.Context) (string, error) {
 	b, ok := r.m.Engine.Builds[Platform()]
 	if !ok || b.Size == 0 {
 		return "", userr.New(nil, "There is no speech engine for this computer ("+Platform()+") yet",
-			"Build whisper.cpp yourself and name its whisper-cli in the setting enginePath.")
+			"Build whisper.cpp yourself and name its ssv2-engine in the setting enginePath.")
 	}
 	home := filepath.Join(r.opt.Dir, "engine", strings.TrimSuffix(strings.TrimSuffix(b.File, ".zip"), ".tar.gz"))
-	exe := filepath.Join(home, exeName("whisper-cli"))
+	exe := filepath.Join(home, exeName("ssv2-engine"))
 	err := r.installArchive(ctx, "speech engine "+r.m.Engine.Version, b, home, func(name string) (string, bool) {
 		return flatName(name), true
 	}, exe)
@@ -196,7 +198,11 @@ func (r *Runtime) FFmpeg(ctx context.Context) (ffmpeg, ffprobe string, err error
 		return "", "", userr.New(nil, "There is no FFmpeg for this computer ("+Platform()+")",
 			"Install FFmpeg yourself and set ffmpegPath=system in the settings.")
 	}
-	home := filepath.Join(r.opt.Dir, "ffmpeg", r.m.FFmpeg.Version+"-"+ffmpegPlatform())
+	version := r.m.FFmpeg.Version
+	if r.opt.Newest && b.Latest != "" {
+		b, version = newest(b), "newest"
+	}
+	home := filepath.Join(r.opt.Dir, "ffmpeg", version+"-"+ffmpegPlatform())
 	ffmpeg, ffprobe = filepath.Join(home, exeName("ffmpeg")), filepath.Join(home, exeName("ffprobe"))
 	err = r.installArchive(ctx, "FFmpeg "+r.m.FFmpeg.Version, b, home, func(name string) (string, bool) {
 		base := flatName(name)
@@ -225,6 +231,9 @@ func (r *Runtime) ModelPath(ctx context.Context, key string) (string, error) {
 		return "", userr.New(nil, "Unknown model "+key, "Choose one of: "+strings.Join(r.m.ModelKeys(), ", ")+".")
 	}
 	dir := filepath.Join(r.opt.Dir, "models")
+	if r.opt.Newest && m.Latest != "" {
+		m.File, dir = newest(m.File), filepath.Join(dir, "newest")
+	}
 	target := filepath.Join(dir, m.File.File)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -361,6 +370,13 @@ func (r *Runtime) handDirs() []string {
 	return slices.Compact(dirs)
 }
 
+// newest turns a pinned file into the newest one of its original source:
+// one address, no size and checksum to compare (Size -1).
+func newest(f File) File {
+	name := flatName(f.Latest)
+	return File{File: name, Size: -1, URLs: []string{f.Latest}, Version: "newest"}
+}
+
 // acceptable: p is f (size and SHA-256), or any file of that name when
 // CheckFiles is off. The error says why not.
 func (r *Runtime) acceptable(p string, f File) (bool, error) {
@@ -368,7 +384,7 @@ func (r *Runtime) acceptable(p string, f File) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !r.opt.CheckFiles {
+	if !r.opt.CheckFiles || f.Size < 0 {
 		return true, nil
 	}
 	if fi.Size() != f.Size {

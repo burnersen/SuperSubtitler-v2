@@ -1,5 +1,5 @@
 {
-  "about": "The one place for the files SuperSubtitler-v2 downloads (kit 08 S4). Embedded into the program. Each file is tried from its URLs in order: first the own mirror (release 'runtime' of this repository), then the original. Only a file of exactly this size and SHA-256 is kept. Engine: whisper.cpp built from its exact source by .github/workflows/engine.yml. FFmpeg: the same builds as CryptBridge-v2 (Windows: gyan.dev full 9.0.2, also on Windows ARM64 through the x64 emulation; Linux: BtbN's static month end build of October 2026). Models: whisper.cpp's ggml models and the Silero VAD at a fixed revision of Hugging Face.",
+  "about": "The one place for the files SuperSubtitler-v2 downloads (kit 08 S4). Embedded into the program. Each file is tried from its URLs in order: first the own mirror (release 'runtime' of this repository), then the original. Only a file of exactly this size and SHA-256 is kept. Engine: whisper.cpp built from its exact source by .github/workflows/engine.yml. FFmpeg: the same builds as CryptBridge-v2 (Windows: gyan.dev full 9.0.2, also on Windows ARM64 through the x64 emulation; Linux: BtbN's static month end build of October 2026). Models: whisper.cpp's ggml models and the Silero VAD at a fixed revision of Hugging Face. 'latest' is used only when the user turns on newestFiles: the newest file of the original source, unchecked.",
   "engine": {
     "version": "1.9.6",
     "license": "MIT",
@@ -58,7 +58,8 @@
         "urls": [
           "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/ffmpeg-9.0.2-full_build.zip",
           "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-full_build.zip"
-        ]
+        ],
+        "latest": "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.zip"
       },
       "linux-amd64": {
         "file": "ffmpeg-n9.0.2-39-g7adfbe40dc-linux64-gpl-9.0.tar.xz",
@@ -70,7 +71,8 @@
         "urls": [
           "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/ffmpeg-n9.0.2-39-g7adfbe40dc-linux64-gpl-9.0.tar.xz",
           "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-linux64-gpl-9.0.tar.xz"
-        ]
+        ],
+        "latest": "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz"
       },
       "linux-arm64": {
         "file": "ffmpeg-n9.0.2-39-g7adfbe40dc-linuxarm64-gpl-9.0.tar.xz",
@@ -82,7 +84,8 @@
         "urls": [
           "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/ffmpeg-n9.0.2-39-g7adfbe40dc-linuxarm64-gpl-9.0.tar.xz",
           "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-linuxarm64-gpl-9.0.tar.xz"
-        ]
+        ],
+        "latest": "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linuxarm64-gpl.tar.xz"
       }
     }
   },
@@ -98,7 +101,8 @@
       "urls": [
         "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/ggml-small-q5_1.bin",
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin"
-      ]
+      ],
+      "latest": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin"
     },
     "balanced": {
       "name": "large-v3-turbo (balanced)",
@@ -111,7 +115,8 @@
       "urls": [
         "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/ggml-large-v3-turbo-q5_0.bin",
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin"
-      ]
+      ],
+      "latest": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"
     },
     "best": {
       "name": "large-v3 (best)",
@@ -124,7 +129,8 @@
       "urls": [
         "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/ggml-large-v3-q5_0.bin",
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-q5_0.bin"
-      ]
+      ],
+      "latest": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin"
     },
     "vad": {
       "name": "Silero VAD 6.2.0 (silence filter)",
@@ -137,7 +143,8 @@
       "urls": [
         "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/ggml-silero-v6.2.0.bin",
         "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin"
-      ]
+      ],
+      "latest": "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin"
     }
   }
 }

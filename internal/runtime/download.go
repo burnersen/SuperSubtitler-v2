@@ -57,7 +57,7 @@ func download(ctx context.Context, dir, what string, f File, progress func(done,
 		if cerr := part.Close(); err == nil {
 			err = cerr
 		}
-		if err == nil && !strings.EqualFold(sum, f.SHA256) {
+		if err == nil && f.Size >= 0 && !strings.EqualFold(sum, f.SHA256) {
 			err = errChecksum
 		}
 		if err == nil {
@@ -104,7 +104,7 @@ func fetch(ctx context.Context, u string, out io.Writer, size int64, progress fu
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	if resp.ContentLength >= 0 && resp.ContentLength != size {
+	if size >= 0 && resp.ContentLength >= 0 && resp.ContentLength != size {
 		return "", errChecksum
 	}
 	h := sha256.New()
@@ -115,7 +115,7 @@ func fetch(ctx context.Context, u string, out io.Writer, size int64, progress fu
 		if n > 0 {
 			stall.Reset(stallAfter)
 			done += int64(n)
-			if done > size {
+			if size >= 0 && done > size {
 				return "", errChecksum
 			}
 			if _, err := out.Write(buf[:n]); err != nil {
@@ -136,7 +136,7 @@ func fetch(ctx context.Context, u string, out io.Writer, size int64, progress fu
 			return "", rerr
 		}
 	}
-	if done != size {
+	if size >= 0 && done != size {
 		return "", errChecksum
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil

@@ -8,7 +8,9 @@
 #
 #   Actions > Engine > Run workflow
 #
-# One package per platform: whisper-cli plus the ggml backends, loaded at
+# One package per platform: ssv2-engine (engine/, our small program on top
+# of whisper.cpp, which gives token times on the original timeline even with
+# the silence filter) plus whisper.cpp's libraries and the ggml backends, loaded at
 # run time (GGML_BACKEND_DL). The CPU backend comes in every variant (SSE to
 # AVX-512, ARMv8 to SVE), so the fastest one of the processor is chosen by
 # itself. On x64 the Vulkan backend comes along: it uses any graphics card
@@ -31,6 +33,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/engine.yml'
+      - 'engine/**'
 
 permissions:
   contents: write
@@ -64,6 +67,15 @@ jobs:
           repository: ggml-org/whisper.cpp
           ref: ${{ env.WHISPER_COMMIT }}
           path: whisper.cpp
+      - uses: actions/checkout@v7
+        with:
+          path: own
+      - name: add ssv2-engine to the whisper.cpp tree
+        shell: bash
+        run: |
+          cp -r own/engine whisper.cpp/examples/ssv2-engine
+          sed -i 's/    add_subdirectory(cli)/    add_subdirectory(cli)\n    add_subdirectory(ssv2-engine)/' whisper.cpp/examples/CMakeLists.txt
+          grep -q ssv2-engine whisper.cpp/examples/CMakeLists.txt
       - name: Vulkan SDK
         if: matrix.vulkan
         run: |
@@ -78,14 +90,18 @@ jobs:
         working-directory: whisper.cpp
         run: |
           set -euo pipefail
-          # GCC 11 of 22.04 does not know the newest ARM levels (armv9.2-a).
-          sudo apt-get install -y -q gcc-12 g++-12 >/dev/null
-          export CC=gcc-12 CXX=g++-12
+          # The compilers of 22.04 (GCC 11 and 12) do not know the newest ARM
+          # level (armv9.2-a with SME): clang 15 does, and it uses the
+          # system's libstdc++, so the engine still runs on Debian 12.
+          if [ "$(uname -m)" = aarch64 ]; then
+            sudo apt-get install -y -q clang-15 >/dev/null
+            export CC=clang-15 CXX=clang++-15
+          fi
           cmake -B build -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_RPATH='$ORIGIN' -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
             -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
             -DGGML_VULKAN=${{ matrix.vulkan && 'ON' || 'OFF' }} \
-            -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF
+            -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF -DWHISPER_BUILD_EXAMPLES=ON
           cmake --build build --config Release -j "$(nproc)"
           ls -la build/bin
       - name: package
@@ -93,10 +109,10 @@ jobs:
           set -euo pipefail
           name="whisper-engine-${WHISPER_TAG#v}-${{ matrix.platform }}"
           mkdir -p "pkg/$name"
-          cp -a whisper.cpp/build/bin/whisper-cli "pkg/$name/"
+          cp -a whisper.cpp/build/bin/ssv2-engine "pkg/$name/"
           cp -a whisper.cpp/build/bin/*.so* "pkg/$name/"
           cp whisper.cpp/LICENSE "pkg/$name/LICENSE-whisper.cpp.txt"
-          strip --strip-unneeded "pkg/$name"/whisper-cli "pkg/$name"/*.so* 2>/dev/null || true
+          strip --strip-unneeded "pkg/$name"/ssv2-engine "pkg/$name"/*.so* 2>/dev/null || true
           tar -C pkg -czf "$name.tar.gz" "$name"
           ls -la "$name.tar.gz"
           echo "PKG=$name" >> "$GITHUB_ENV"
@@ -106,11 +122,14 @@ jobs:
           mkdir t && tar -xzf "$PKG.tar.gz" -C t
           curl -fsSL --retry 3 -o tiny.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin
           curl -fsSL --retry 3 -o vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+          python3 own/.github/scripts/wav2f32.py whisper.cpp/samples/jfk.wav jfk.f32
           # Without the SDK on the library path, as on a user's computer.
-          env -u LD_LIBRARY_PATH "t/$PKG/whisper-cli" -m tiny.bin -f whisper.cpp/samples/jfk.wav -l auto \
-            --vad -vm vad.bin -ojf -of out 2>&1 | tee log.txt
+          env -u LD_LIBRARY_PATH "t/$PKG/ssv2-engine" version
+          env -u LD_LIBRARY_PATH "t/$PKG/ssv2-engine" detect --model tiny.bin --audio jfk.f32 | tee detect.json
+          grep -q '"en"' detect.json
+          env -u LD_LIBRARY_PATH "t/$PKG/ssv2-engine" transcribe --model tiny.bin --audio jfk.f32 --vad-model vad.bin > out.json
           grep -qi "ask not what your country" out.json
-          grep -i "backend\|cpu\|vulkan" log.txt | head -20 || true
+          head -c 600 out.json
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.PKG }}
@@ -135,6 +154,15 @@ jobs:
           repository: ggml-org/whisper.cpp
           ref: ${{ env.WHISPER_COMMIT }}
           path: whisper.cpp
+      - uses: actions/checkout@v7
+        with:
+          path: own
+      - name: add ssv2-engine to the whisper.cpp tree
+        shell: bash
+        run: |
+          cp -r own/engine whisper.cpp/examples/ssv2-engine
+          sed -i 's/    add_subdirectory(cli)/    add_subdirectory(cli)\n    add_subdirectory(ssv2-engine)/' whisper.cpp/examples/CMakeLists.txt
+          grep -q ssv2-engine whisper.cpp/examples/CMakeLists.txt
       - name: Vulkan SDK
         if: matrix.vulkan
         shell: pwsh
@@ -149,7 +177,7 @@ jobs:
         shell: pwsh
         run: |
           cmake -S . -B build -A x64 -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON `
-            -DGGML_VULKAN=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF
+            -DGGML_VULKAN=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF -DWHISPER_BUILD_EXAMPLES=ON
           if ($LASTEXITCODE -ne 0) { exit 1 }
           cmake --build build --config Release -j $env:NUMBER_OF_PROCESSORS
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -164,7 +192,7 @@ jobs:
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64_arm64
           cmake -S . -B build -G "Ninja Multi-Config" -D CMAKE_TOOLCHAIN_FILE=cmake/arm64-windows-llvm.cmake ^
             -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 ^
-            -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF || exit /b 1
+            -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF -DWHISPER_BUILD_EXAMPLES=ON || exit /b 1
           cmake --build build --config Release -j %NUMBER_OF_PROCESSORS% || exit /b 1
           dir build\bin\Release
       - name: package
@@ -173,7 +201,7 @@ jobs:
           $ver = $env:WHISPER_TAG.TrimStart('v')
           $name = "whisper-engine-$ver-${{ matrix.platform }}"
           New-Item -ItemType Directory -Force "pkg/$name" | Out-Null
-          Copy-Item whisper.cpp/build/bin/Release/whisper-cli.exe "pkg/$name/"
+          Copy-Item whisper.cpp/build/bin/Release/ssv2-engine.exe "pkg/$name/"
           Copy-Item whisper.cpp/build/bin/Release/*.dll "pkg/$name/"
           Copy-Item whisper.cpp/LICENSE "pkg/$name/LICENSE-whisper.cpp.txt"
           Compress-Archive -Path "pkg/$name" -DestinationPath "$name.zip"
@@ -186,7 +214,9 @@ jobs:
           Expand-Archive "$env:PKG.zip" -DestinationPath t
           curl.exe -fsSL --retry 3 -o tiny.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin
           curl.exe -fsSL --retry 3 -o vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
-          & "t/$env:PKG/whisper-cli.exe" -m tiny.bin -f whisper.cpp/samples/jfk.wav -l auto --vad -vm vad.bin -ojf -of out
+          python own/.github/scripts/wav2f32.py whisper.cpp/samples/jfk.wav jfk.f32
+          & "t/$env:PKG/ssv2-engine.exe" version
+          & "t/$env:PKG/ssv2-engine.exe" transcribe --model tiny.bin --audio jfk.f32 --vad-model vad.bin > out.json
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Select-String -Path out.json -Pattern "ask not what your country" -Quiet)) { exit 1 }
       - uses: actions/upload-artifact@v7
@@ -208,6 +238,9 @@ jobs:
           ref: ${{ env.WHISPER_COMMIT }}
           path: whisper.cpp
           sparse-checkout: samples
+      - uses: actions/checkout@v7
+        with:
+          path: own
       - uses: actions/download-artifact@v7
         with:
           pattern: whisper-engine-*-windows-arm64
@@ -220,7 +253,9 @@ jobs:
           $dir = (Get-ChildItem t | Select-Object -First 1).FullName
           curl.exe -fsSL --retry 3 -o tiny.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin
           curl.exe -fsSL --retry 3 -o vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
-          & "$dir/whisper-cli.exe" -m tiny.bin -f whisper.cpp/samples/jfk.wav -l auto --vad -vm vad.bin -ojf -of out
+          python own/.github/scripts/wav2f32.py whisper.cpp/samples/jfk.wav jfk.f32
+          & "$dir/ssv2-engine.exe" version
+          & "$dir/ssv2-engine.exe" transcribe --model tiny.bin --audio jfk.f32 --vad-model vad.bin > out.json
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Select-String -Path out.json -Pattern "ask not what your country" -Quiet)) { exit 1 }
 
