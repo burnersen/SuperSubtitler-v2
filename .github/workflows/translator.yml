@@ -41,7 +41,7 @@ env:
   LLAMA_SHORT: e3473aa
   # Raise with every change of translate/ that users need: a package never
   # changes under its name, older program versions keep theirs.
-  TRANSLATE_BUILD: "1"
+  TRANSLATE_BUILD: "2"
   MODEL_URL: https://huggingface.co/mtsdurica/madlad400-3b-mt-Q4_K_M-GGUF/resolve/main/madlad400-3b-mt-q4_k_m.gguf
   VULKAN_VERSION: 1.4.313.0
   VULKAN_VERSION_WIN: 1.4.313.2
@@ -181,6 +181,8 @@ jobs:
           Get-ChildItem build/bin/Release
       # ggml has no CPU variants for Windows on ARM: one build for every
       # ARM64 Windows PC (Snapdragon 8cx and newer all have dotprod and fp16).
+      # Without OpenMP: clang links the LLVM OpenMP runtime, a DLL that is not
+      # on a normal Windows PC (the program did not start at all).
       - name: build (ARM64, clang)
         if: matrix.arch == 'arm64'
         working-directory: llama.cpp
@@ -188,7 +190,7 @@ jobs:
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64_arm64
           cmake -S . -B build -G "Ninja Multi-Config" -D CMAKE_TOOLCHAIN_FILE=cmake/arm64-windows-llvm.cmake ^
-            -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 ^
+            -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DGGML_OPENMP=OFF ^
             -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_APP=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_EXAMPLES=ON || exit /b 1
           cmake --build build --config Release -j %NUMBER_OF_PROCESSORS% --target ssv2-translate || exit /b 1
           dir build\bin\Release
@@ -238,7 +240,9 @@ jobs:
           Expand-Archive $zip.FullName -DestinationPath t
           $dir = (Get-ChildItem t | Select-Object -First 1).FullName
           curl.exe -fsSL --retry 3 -o madlad.gguf $env:MODEL_URL
+          Get-ChildItem $dir | Format-Table Name, Length
           & "$dir/ssv2-translate.exe" version
+          if ($LASTEXITCODE -ne 0) { Write-Host "version failed with $LASTEXITCODE"; exit 1 }
           "The weather is nice today." | & "$dir/ssv2-translate.exe" --model madlad.gguf --to de > out.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-Content out.txt
