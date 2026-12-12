@@ -33,6 +33,20 @@
 2. Start it. Your browser opens its page. Click **Add videos**, pick videos or whole folders, **Start**.
 3. Done. You get `film.en.srt` (one per language spoken) and `film.subbed.mkv` with the subtitles inside, next to the video.
 
+**Or in one line**, straight from GitHub into the start menu (for your user, no admin):
+
+Linux (x86_64 and ARM64):
+```
+F=linux-$( [ "$(uname -m)" = aarch64 ] && echo aarch64 || echo x86_64 ); curl -fL -o /tmp/supersubtitler-v2 "https://github.com/burnersen/SuperSubtitler-v2/releases/latest/download/supersubtitler-v2-$F" && chmod +x /tmp/supersubtitler-v2 && /tmp/supersubtitler-v2 install
+```
+
+Windows (PowerShell):
+```
+$f = "$env:TEMP\SuperSubtitler-v2.exe"; $a = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { '-arm64' } else { '' }; Invoke-WebRequest "https://github.com/burnersen/SuperSubtitler-v2/releases/latest/download/SuperSubtitler-v2$a.exe" -OutFile $f; & $f install
+```
+
+The same line updates to the newest version. `supersubtitler-v2 uninstall` takes it out again.
+
 The first start downloads the speech engine, FFmpeg and a speech model once (about 750 MB), from the tested copies in this repository. After that it works without the internet.
 
 ## ✨ What it does
