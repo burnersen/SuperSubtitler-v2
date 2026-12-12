@@ -198,7 +198,7 @@ const Browse = (() => {
       try {
         r = await post("/api/pick", { folder, dir: current ? current.path : "", title: T(folder ? "Choose a folder" : "Choose videos or recordings") });
       } catch (err) {
-        if (err.status === 501) pickBar.hidden = true;
+        if (err.status === 501) { pickBar.hidden = true; listArea.hidden = false; showCount(); } // no file window after all: the list of the page
         UI.showError(errBox, err);
         return;
       }
@@ -233,8 +233,6 @@ const Browse = (() => {
       h("div", { class: "pathbar" }, pathInput, h("button", { type: "button", class: "ghost", text: T("Open"), onclick: () => go(pathInput.value.trim()) })),
       listBox,
       h("div", { class: "choose-line" }, count, h("span", {}, allFiles, " · ", wholeFolder)));
-    const showList = h("button", { type: "button", class: "link", text: T("Look through the folders here instead"), hidden: !listArea.hidden,
-      onclick: () => { listArea.hidden = false; showList.hidden = true; showCount(); if (current) go(current.path); } });
     // What was chosen in the file window (or dragged in), as a plain list:
     // one by one out again, or all.
     const chosenList = h("div", { class: "files chosen-list" });
@@ -256,7 +254,7 @@ const Browse = (() => {
     const pickBar = h("div", { class: "row pickbar", hidden: !info.picker },
       pickFiles,
       h("button", { type: "button", class: "ghost", text: T("Choose a folder …"), onclick: () => pickSys(true) }),
-      h("span", { class: "hint", text: T("or drag videos and recordings onto this page") }), showList);
+      h("span", { class: "hint", text: T("or drag videos and recordings onto this page") }));
 
 
     let looking = null; // the AbortController while tracks are listened to

@@ -217,7 +217,6 @@ const I18N = (() => {
     "from subtitles": "aus Untertiteln",
     "goes on after a restart": "geht nach Neustart weiter",
     "Choose files …": "Dateien wählen …",
-    "Look through the folders here instead": "Lieber hier in den Ordnern suchen",
     "Add a word …": "Wort hinzufügen …",
     "Empty": "Leeren",
     "All": "Alle",
