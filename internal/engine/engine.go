@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -105,6 +106,7 @@ func vote(ws []Window) Guess {
 // as text.
 type Token struct {
 	T0, T1 int64
+	TD     int64 // the moment the model aligns it to (DTW), -1 without
 	P      float64
 	Bytes  []byte
 }
@@ -134,6 +136,7 @@ type Options struct {
 	VADPadMS     int
 	Beam         int
 	Prompt       string
+	DTW          string // alignment heads of the model for exact word times ("turbo", "large-v3", "small"), "" without
 }
 
 // Transcribe runs the engine on audio (raw 16 kHz float32). progress gets
@@ -159,6 +162,9 @@ func (e *Engine) Transcribe(ctx context.Context, audio string, o Options, progre
 	if o.Prompt != "" {
 		args = append(args, "--prompt", o.Prompt)
 	}
+	if o.DTW != "" {
+		args = append(args, "--dtw", o.DTW)
+	}
 	out, err := e.run(ctx, progress, args...)
 	if err != nil {
 		return nil, err
@@ -177,6 +183,7 @@ func parseResult(data []byte) (*Result, error) {
 			Tokens   []struct {
 				T0  int64   `json:"t0"`
 				T1  int64   `json:"t1"`
+				TD  *int64  `json:"td"`
 				P   float64 `json:"p"`
 				Hex string  `json:"hex"`
 			} `json:"tokens"`
@@ -197,7 +204,11 @@ func parseResult(data []byte) (*Result, error) {
 			if err != nil {
 				return nil, fmt.Errorf("the engine's answer is not readable: %w", err)
 			}
-			seg.Tokens = append(seg.Tokens, Token{T0: t.T0, T1: t.T1, P: t.P, Bytes: b})
+			td := int64(-1)
+			if t.TD != nil {
+				td = *t.TD
+			}
+			seg.Tokens = append(seg.Tokens, Token{T0: t.T0, T1: t.T1, TD: td, P: t.P, Bytes: b})
 		}
 		r.Segments = append(r.Segments, seg)
 	}
@@ -289,3 +300,19 @@ func (l *lastLines) add(s string) {
 }
 
 func (l *lastLines) String() string { return strings.Join(l.lines, " | ") }
+
+// DTWPreset names the alignment heads of a model by its file name, for
+// exact word times; "" for a model it does not know (then the times of the
+// timestamp tokens are used, which are rougher).
+func DTWPreset(modelPath string) string {
+	name := strings.ToLower(filepath.Base(modelPath))
+	for _, p := range []struct{ part, preset string }{
+		{"large-v3-turbo", "turbo"}, {"large-v3", "large-v3"},
+		{"small.en", "small.en"}, {"small", "small"}, {"medium", "medium"}, {"base", "base"}, {"tiny", "tiny"},
+	} {
+		if strings.Contains(name, p.part) {
+			return p.preset
+		}
+	}
+	return ""
+}

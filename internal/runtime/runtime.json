@@ -1,44 +1,44 @@
 {
   "about": "The one place for the files SuperSubtitler-v2 downloads (kit 08 S4). Embedded into the program. Each file is tried from its URLs in order: first the own mirror (release 'runtime' of this repository), then the original. Only a file of exactly this size and SHA-256 is kept. Engine: whisper.cpp built from its exact source by .github/workflows/engine.yml. FFmpeg: the same builds as CryptBridge-v2 (Windows: gyan.dev full 9.0.2, also on Windows ARM64 through the x64 emulation; Linux: BtbN's static month end build of October 2026). Models: whisper.cpp's ggml models and the Silero VAD at a fixed revision of Hugging Face. 'latest' is used only when the user turns on newestFiles: the newest file of the original source, unchecked.",
   "engine": {
-    "version": "1.9.6",
+    "version": "1.9.6 build 2",
     "license": "MIT",
     "source": "https://github.com/ggml-org/whisper.cpp/tree/96ec4d9823e9d0211944172da35f9f29134af990",
     "builds": {
       "linux-amd64": {
-        "file": "whisper-engine-1.9.6-linux-amd64.tar.gz",
-        "size": 19429978,
-        "sha256": "d4ce4fbacaf3f937d2c9baf168b5c215feb2ebca1036a761aa1e86908506c46d",
+        "file": "whisper-engine-1.9.6-2-linux-amd64.tar.gz",
+        "size": 19433628,
+        "sha256": "bd825f28c0dfd925ba296f3e94c2f9454c08dadefd6e9b1a6cec48ac2445aaa5",
         "build": "https://github.com/burnersen/SuperSubtitler-v2/actions/workflows/engine.yml",
         "urls": [
-          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/whisper-engine-1.9.6-linux-amd64.tar.gz"
+          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/whisper-engine-1.9.6-2-linux-amd64.tar.gz"
         ]
       },
       "linux-arm64": {
-        "file": "whisper-engine-1.9.6-linux-arm64.tar.gz",
-        "size": 3348031,
-        "sha256": "6ea4cbc81b442ad7c3e42bc86b1b1bccc4a030da3a27a4f7e18610eca2584ae0",
+        "file": "whisper-engine-1.9.6-2-linux-arm64.tar.gz",
+        "size": 3351998,
+        "sha256": "6b93ff2c35aeaf221e9cf7e9b8929f77838f8bea1eea42d1acc017193263a9a0",
         "build": "https://github.com/burnersen/SuperSubtitler-v2/actions/workflows/engine.yml",
         "urls": [
-          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/whisper-engine-1.9.6-linux-arm64.tar.gz"
+          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/whisper-engine-1.9.6-2-linux-arm64.tar.gz"
         ]
       },
       "windows-amd64": {
-        "file": "whisper-engine-1.9.6-windows-amd64.zip",
-        "size": 16210801,
-        "sha256": "d5c4d8add7b5bb1f172d65dde0f3976cf96ac33f0091083bd1c987e2bb2f89b5",
+        "file": "whisper-engine-1.9.6-2-windows-amd64.zip",
+        "size": 16216879,
+        "sha256": "4f05524761a6434606cc9801b5a329983e3825f6c2a1b96c8e2ea9c761372ada",
         "build": "https://github.com/burnersen/SuperSubtitler-v2/actions/workflows/engine.yml",
         "urls": [
-          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/whisper-engine-1.9.6-windows-amd64.zip"
+          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/whisper-engine-1.9.6-2-windows-amd64.zip"
         ]
       },
       "windows-arm64": {
-        "file": "whisper-engine-1.9.6-windows-arm64.zip",
-        "size": 988270,
-        "sha256": "5ef7b6cedaba2eaa3b1305bfdae66ee1cbd119ef257ffbf7ed25ff4f04352a06",
+        "file": "whisper-engine-1.9.6-2-windows-arm64.zip",
+        "size": 995204,
+        "sha256": "4670df67c4315f52d5e4d1cf27f5559d22e0f3e1964d823b08159ccac913e54e",
         "build": "https://github.com/burnersen/SuperSubtitler-v2/actions/workflows/engine.yml",
         "urls": [
-          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/whisper-engine-1.9.6-windows-arm64.zip"
+          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/whisper-engine-1.9.6-2-windows-arm64.zip"
         ]
       }
     }

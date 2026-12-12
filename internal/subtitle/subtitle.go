@@ -8,6 +8,7 @@
 package subtitle
 
 import (
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -39,6 +40,13 @@ type Cue struct {
 
 const noSpeaker = -1
 
+// dtwLeadMs: how much earlier a word starts than its aligned moment (DTW).
+const dtwLeadMs = 150
+
+// minWordMs: the shortest a word lasts, so a start moved by the alignment
+// never comes after the end.
+const minWordMs = 80
+
 // wordTS is one word with its times in seconds.
 type wordTS struct {
 	start   float64
@@ -56,6 +64,7 @@ func Build(r *engine.Result, s Layout) []Cue {
 	if len(words) == 0 {
 		return nil
 	}
+	snapToSpeech(words, r.Speech)
 	cues := groupCues(words, s)
 	cues = mergeDialogue(cues, s)
 	clampToSpeech(cues, r.Speech, s)
@@ -94,9 +103,15 @@ func Words(r *engine.Result) []wordTS {
 			}
 			if len(cur) == 0 {
 				t0 = t.T0
+				if t.TD >= 0 {
+					// The aligned moment comes about 150 ms after the word
+					// starts (measured against faster-whisper on a film:
+					// mean error 80 ms this way, 150 ms with the token times).
+					t0 = max(t.TD-dtwLeadMs, 0)
+				}
 			}
 			cur = append(cur, t.Bytes...)
-			t1 = max(t.T1, t0)
+			t1 = max(t.T1, t0+minWordMs)
 		}
 		flush()
 	}
@@ -120,6 +135,42 @@ func junkSegment(seg engine.Segment) bool {
 		sum += t.P
 	}
 	return sum/float64(len(seg.Tokens)) < 0.5
+}
+
+// snapToSpeech moves word times out of the silence between the silence
+// filter's speech parts. The engine hears the parts glued together with a
+// short pause, and its times are mapped back by stretching that pause over
+// the whole silence: a word next to the pause then starts or ends seconds
+// too early or too late, and its subtitle shows while nobody speaks. A
+// start in a silence goes to the start of the next speech, an end in a
+// silence to the end of the speech before. speech is in ms, sorted.
+func snapToSpeech(words []wordTS, speech [][2]int64) {
+	if len(speech) == 0 {
+		return
+	}
+	// gap finds the silence t lies in: the speech parts before and after it.
+	gap := func(t float64) (before, after float64, ok bool) {
+		ms := int64(t * 1000)
+		i := sort.Search(len(speech), func(i int) bool { return speech[i][1] > ms })
+		switch {
+		case i == len(speech): // after the last speech
+			return float64(speech[i-1][1]) / 1000, -1, true
+		case ms >= speech[i][0]: // inside speech
+			return 0, 0, false
+		case i == 0: // before the first speech
+			return -1, float64(speech[0][0]) / 1000, true
+		}
+		return float64(speech[i-1][1]) / 1000, float64(speech[i][0]) / 1000, true
+	}
+	for i := range words {
+		w := &words[i]
+		if _, after, ok := gap(w.start); ok && after >= 0 && after < w.end {
+			w.start = after
+		}
+		if before, _, ok := gap(w.end); ok && before > w.start {
+			w.end = before
+		}
+	}
 }
 
 // clampToSpeech: a subtitle never stays on beyond the end of the speech it

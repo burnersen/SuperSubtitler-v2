@@ -419,6 +419,7 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 		out, err := eng.Transcribe(ctx, raw, engine.Options{
 			Model: model, Language: p.lang, Translate: s.Translate, VADModel: vad,
 			VADThreshold: s.VADThreshold, VADPadMS: s.VADPadMS, Beam: s.Beam, Prompt: promptFor(s.Prompt, p.lang, s.Translate),
+			DTW: engine.DTWPreset(model),
 		}, func(pc int) {
 			emit(Event{Stage: StageTranscribe, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Lang: p.lang, Percent: float64(pc), Text: transcribeText(p.ordinal, p.lang)})
 		})
