@@ -61,7 +61,8 @@ The first start downloads the speech engine, FFmpeg and a speech model once (abo
 - **Subtitles as they should be:** at most 42 characters per line, two lines, readable speed, no flicker, timed to the words. All of it can be set.
 - **MKV or MP4:** a copy of the video with every track kept and the new subtitles inside, with their language set. Or only the `.srt` files.
 - **Watched folder:** every video that lands in a folder you choose gets subtitles by itself.
-- **English subtitles for anything:** it can translate any spoken language into English subtitles.
+- **Subtitles in your language:** it translates the subtitles into other languages too, for example German subtitles for an English film (`-to:de`, or "Also subtitles in" on the page). The translator (MADLAD-400 by Google, about 400 languages) is downloaded once, only when you use it. The speech model can also write English subtitles for anything directly.
+- **You choose the subtitle tracks:** keep the old subtitle tracks of the video, only the new ones, or only certain languages. Audio tracks always stay.
 - **Processor or graphics card:** runs on any processor; any graphics card with a Vulkan driver (NVIDIA, AMD, Intel) makes it much faster.
 - **Your files are safe:** the video is never changed; results are written next to it. Nothing is uploaded anywhere, the page runs on this computer only.
 
@@ -69,7 +70,7 @@ The first start downloads the speech engine, FFmpeg and a speech model once (abo
 
 Start the program and its page opens in your browser: a queue with the progress of every video, a folder browser of this computer, the choice of audio tracks, every setting with its explanation, in German or English. Everything that runs can be stopped and shows what it does right now: listening to the audio tracks, downloads, videos in the queue. Videos this program made (`name.subbed.mkv`) are shown greyed out with "already has subtitles" and are never worked on again. Under **Appearance** you choose the size of the page, light, dark or black, an accent colour and the corners.
 
-The page listens on `127.0.0.1` only, never on the network, and only the browser tab the program opened may use it.
+The page listens on `127.0.0.1` only, never on the network, and only the browser tab the program opened may use it. **Another browser** on the same computer: press "Open in another browser" at the bottom of the page and paste the address it shows there, or run `SuperSubtitler-v2 link` (the address holds a key; without it the page says "forbidden").
 
 **On a server**, use it like at home: sign in with remote desktop (for example xrdp), run `supersubtitler-v2-linux-x86_64 install` once, and start it from the start menu. Without a desktop, use the command line below, or reach the page through an SSH tunnel: `ssh -L 47830:127.0.0.1:47830 your-server`.
 
@@ -81,14 +82,16 @@ It runs well next to other programs on the same computer: its own port (47830, c
 SuperSubtitler-v2                     the page (also: serve)
 SuperSubtitler-v2 [flags] FILE|FOLDER...
 SuperSubtitler-v2 setup               download everything now (then it works offline)
-SuperSubtitler-v2 install             into the start menu (for your user, no admin)
+SuperSubtitler-v2 install             into the start menu and onto the desktop (for your user, no admin)
+SuperSubtitler-v2 link                the address of the running page, for another browser
 SuperSubtitler-v2 uninstall           out again (settings and models stay)
 ```
 
 | Flag | What it does |
 |---|---|
 | `-lang:de` | The language spoken (skips the detection) |
-| `-translate` | Subtitles in English, whatever is spoken |
+| `-to:de` | Also subtitles in these languages, translated (`-to:de,fr`; `-to:none` for none) |
+| `-translate` | Subtitles in English, whatever is spoken (by the speech model) |
 | `-track:1,3` | Only these audio tracks (counted from 1) |
 | `-channel:2` | Only this channel of the track (counted from 0) |
 | `-model:best` | `fast`, `balanced` (default) or `best` |
@@ -133,6 +136,7 @@ The page has every setting under **Settings**. They are kept in a settings file,
 | `container` | `mkv` | The video with subtitles: mkv (keeps every track) or mp4 (plays on more TVs and phones; becomes mkv when a track does not fit, with the reason). |
 | `srtOnly` | `false` | true: only the .srt files, no video with the subtitles inside. |
 | `keepSubtitles` | `all` | Which subtitle tracks the new video gets: all (those of the original and the new ones), new (only the new ones), or languages like de,en (old and new ones of these languages only). Audio tracks always stay as they are. |
+| `translateTo` | | Also subtitles in these languages, translated from what is spoken (like de, or de,fr). Empty: only the spoken language. A language that is spoken in the file already is not translated. Needs the translator (MADLAD-400, 1.8 GB, downloaded once); on the processor alone it takes some minutes per hour of film. |
 | `outputFolder` | `` | Folder for the results. Empty: next to the video. |
 | `watchFolder` | `` | Watched folder: every video that lands there (also in folders inside it) gets subtitles by itself while the program runs. Empty: off. |
 | `silenceFilter` | `true` | Silence filter: subtitles only while someone speaks, nothing made up in music or silence (true or false). |

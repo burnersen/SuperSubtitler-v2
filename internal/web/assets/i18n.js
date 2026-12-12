@@ -201,7 +201,7 @@ const I18N = (() => {
     "Subtitles in the new video": "Untertitel in der neuen Videodatei",
     "Also subtitles in": "Auch Untertitel in",
     "translator": "Übersetzer",
-    "Also subtitles in these languages, translated from what is spoken (like de, or de,fr). Empty: only the spoken language. A language that is spoken in the file already is not translated. Needs the translator (MADLAD-400, 1.9 GB, downloaded once); on the processor alone it takes some minutes per hour of film.": "Zusätzlich Untertitel in diesen Sprachen, übersetzt aus dem Gesprochenen (z. B. de oder de,fr). Leer: nur die gesprochene Sprache. Eine Sprache, die in der Datei schon gesprochen wird, wird nicht übersetzt. Braucht den Übersetzer (MADLAD-400, 1,9 GB, einmal geladen); nur mit dem Prozessor dauert das einige Minuten pro Stunde Film.",
+    "Also subtitles in these languages, translated from what is spoken (like de, or de,fr). Empty: only the spoken language. A language that is spoken in the file already is not translated. Needs the translator (MADLAD-400, 1.8 GB, downloaded once); on the processor alone it takes some minutes per hour of film.": "Zusätzlich Untertitel in diesen Sprachen, übersetzt aus dem Gesprochenen (z. B. de oder de,fr). Leer: nur die gesprochene Sprache. Eine Sprache, die in der Datei schon gesprochen wird, wird nicht übersetzt. Braucht den Übersetzer (MADLAD-400, 1,8 GB, einmal geladen); nur mit dem Prozessor dauert das einige Minuten pro Stunde Film.",
     "e.g. de or de,fr": "z. B. de oder de,fr",
     "Translated from what is spoken (MADLAD-400). Empty: only the spoken language.": "Übersetzt aus dem Gesprochenen (MADLAD-400). Leer: nur die gesprochene Sprache.",
     "also {langs}": "auch {langs}",

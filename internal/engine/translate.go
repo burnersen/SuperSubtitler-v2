@@ -11,9 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/burnersen/SuperSubtitler-v2/internal/proc"
 	"github.com/burnersen/SuperSubtitler-v2/internal/userr"
@@ -36,11 +38,32 @@ func (t *Translator) Translate(ctx context.Context, to string, texts []string, p
 	if len(texts) == 0 {
 		return nil, nil
 	}
+	// MADLAD-400 translates sentence by sentence: given two sentences at
+	// once it often leaves out the second ("Well, hello, Jim. Well, hello,
+	// Hildy." became "Hallo, Jim."). So every sentence is a line of its own.
 	var in strings.Builder
+	var parts []int   // sentences per text
+	var sent []string // every sentence
 	for _, s := range texts {
-		// One text per line: a line break inside a text becomes a space.
-		in.WriteString(strings.Join(strings.Fields(s), " "))
-		in.WriteByte('\n')
+		ss := Sentences(s)
+		parts = append(parts, len(ss))
+		sent = append(sent, ss...)
+		for _, x := range ss {
+			in.WriteString(x)
+			in.WriteByte('\n')
+		}
+	}
+	total := 0
+	for _, n := range parts {
+		total += n
+	}
+	if total == 0 {
+		return make([]string, len(texts)), nil
+	}
+	if progress != nil {
+		// progress counts texts, the translator sentences.
+		inner := progress
+		progress = func(done int) { inner(done * len(texts) / max(total, 1)) }
 	}
 	args := []string{"--model", t.Model, "--to", to}
 	if t.Threads > 0 {
@@ -84,7 +107,58 @@ func (t *Translator) Translate(ctx context.Context, to string, texts []string, p
 		}
 		return nil, userr.New(fmt.Errorf("%w: %s", err, tail.String()), "The translator failed", "The log file has its last messages. Try again; with setting gpu=off it runs on the processor only.")
 	}
-	return parseLines(stdout.String(), len(texts))
+	lines, err := parseLines(stdout.String(), total)
+	if err != nil {
+		return nil, err
+	}
+	for i, l := range lines {
+		// For a short sentence the model likes to start a dialogue line.
+		if !strings.HasPrefix(sent[i], "-") {
+			for _, d := range []string{"- ", "– ", "— "} {
+				l = strings.TrimSpace(strings.TrimPrefix(l, d))
+			}
+			lines[i] = l
+		}
+	}
+	out := make([]string, len(texts))
+	k := 0
+	for i, n := range parts {
+		out[i] = strings.Join(slices.DeleteFunc(slices.Clone(lines[k:k+n]), func(s string) bool { return s == "" }), " ")
+		k += n
+	}
+	return out, nil
+}
+
+// abbreviations end with a dot but rarely end a sentence.
+var abbreviations = []string{"mr.", "mrs.", "ms.", "dr.", "st.", "jr.", "sr.", "prof.", "vs.", "etc.", "e.g.", "i.e.", "z.b.", "bzw.", "nr.", "hr.", "fr.", "u.a.", "ca."}
+
+// Sentences splits a text into its sentences (one at least, for a text
+// that is not empty), with the spaces made single.
+func Sentences(text string) []string {
+	words := strings.Fields(text)
+	var out []string
+	start := 0
+	for i, w := range words {
+		end := strings.TrimRight(w, `"')]»“”’`)
+		if i == len(words)-1 || end == "" || !strings.ContainsAny(end[len(end)-1:], ".!?…。！？") {
+			continue
+		}
+		if slices.Contains(abbreviations, strings.ToLower(end)) || isInitial(end) {
+			continue
+		}
+		out = append(out, strings.Join(words[start:i+1], " "))
+		start = i + 1
+	}
+	if start < len(words) {
+		out = append(out, strings.Join(words[start:], " "))
+	}
+	return out
+}
+
+// isInitial: "J." of "J. Smith".
+func isInitial(w string) bool {
+	r := []rune(w)
+	return len(r) == 2 && r[1] == '.' && unicode.IsUpper(r[0])
 }
 
 // parseLines splits the translator's output into n lines.

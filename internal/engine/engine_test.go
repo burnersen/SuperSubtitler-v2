@@ -4,7 +4,10 @@
 
 package engine
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestDTWPresetFollowsTheModelFile(t *testing.T) {
 	for name, want := range map[string]string{
@@ -39,5 +42,21 @@ func TestTranslatorLinesAreCounted(t *testing.T) {
 	}
 	if _, err := parseLines("a\n", 2); err == nil {
 		t.Fatal("a missing line was not noticed")
+	}
+}
+
+func TestSentencesAreTranslatedOneByOne(t *testing.T) {
+	cases := map[string][]string{
+		"Well, hello, Jim. Well, hello, Hildy.": {"Well, hello, Jim.", "Well, hello, Hildy."},
+		"Mr. Burns is here! Is he?":             {"Mr. Burns is here!", "Is he?"},
+		"I met J. Smith today":                  {"I met J. Smith today"},
+		`He said "no." Then he left`:            {`He said "no."`, "Then he left"},
+		"Wait...  what?":                        {"Wait...", "what?"},
+		"   ":                                   nil,
+	}
+	for in, want := range cases {
+		if got := Sentences(in); !slices.Equal(got, want) {
+			t.Errorf("Sentences(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
