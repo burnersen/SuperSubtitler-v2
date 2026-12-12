@@ -64,9 +64,9 @@ Beim ersten Start werden die Sprach-Engine, FFmpeg und ein Sprachmodell einmal h
 - **Untertitel in deiner Sprache:** es übersetzt auch in andere Sprachen, zum Beispiel deutsche Untertitel für einen englischen Film (`-to:de`, oder "Auch Untertitel in" auf der Seite, z. B. `de,ru`). Der Übersetzer (MADLAD-400 von Google, etwa 400 Sprachen) wird nur geladen, wenn du ihn nutzt.
 - **Vorhandene Untertitel übersetzen:** ein Video, das schon gute Untertitel hat (eine Spur oder eine `.srt` daneben), bekommt sie in anderen Sprachen, Zeile für Zeile mit denselben Zeiten, ohne den Ton zu hören ("Vorhandene Untertitel übersetzen" auf der Seite, oder `-fromsub`).
 - **Andere Sprachen mitten in der Spur:** ein englisches Lied oder eine russische Szene in einem deutschen Film wird in seiner Sprache erkannt und für die deutschen Untertitel ins Deutsche übersetzt.
-- **Musik und Konzerte:** mit "Musik oder Konzert" (oder `-music`) bekommt auch der gesungene Text Untertitel.
+- **Musik und Konzerte:** mit "Musik oder Konzert" (oder `-music`) bekommt auch der gesungene Text Untertitel, auch ein Lied in einer anderen Sprache.
 - **Du wählst die Untertitelspuren:** die alten Untertitel des Videos behalten, nur die neuen, oder nur bestimmte Sprachen. Tonspuren bleiben immer.
-- **Saubere Untertitel:** ein Stillefilter verhindert Erfundenes in Musik und Pausen, ein Reiniger entfernt typische Reste ("Untertitel von …"). Die Liste ist eine Textdatei zum Erweitern.
+- **Saubere Untertitel:** ein Stillefilter verhindert Erfundenes in Musik und Pausen, ein Reiniger entfernt typische Reste ("Untertitel von …", Sendernamen). Seine Wörter bearbeitest du unter Einstellungen > Wörter aussortieren, und "Alte Liste übernehmen" liest die Liste von SuperSubtitler 1 ein.
 - **MKV oder MP4:** eine Kopie des Videos mit allen Spuren und den neuen Untertiteln, mit gesetzter Sprache. Oder nur die `.srt`-Dateien.
 - **Überwachter Ordner:** jedes Video, das in einem Ordner deiner Wahl landet, bekommt von selbst Untertitel.
 - **Auch Aufnahmen:** alles mit Ton geht, nicht nur Videos: Sprachmemos vom Handy (`.m4a`), `.mp3`, `.wav`, `.flac`, `.ogg`, `.opus`, `.aiff`, `.caf`, `.amr` und mehr. Eine Aufnahme bekommt ihre `.srt` und eine `.txt` mit dem reinen Text in Absätzen, jeder mit der Zeit, zu der er beginnt.

@@ -11,7 +11,7 @@
 
 const Settings = (() => {
   const { h, get, post, errorBox, openDialog, closeDialog, toast } = UI;
-  const GROUPS = [["general", "General"], ["output", "Results"], ["speech", "Speech"], ["layout", "Subtitle layout"], ["advanced", "Advanced"]];
+  const GROUPS = [["general", "General"], ["output", "Results"], ["speech", "Speech"], ["layout", "Subtitle layout"], ["words", "Filter words"], ["advanced", "Advanced"]];
   // Names of the values of a choice, for people.
   const CHOICES = {
     auto: "Like the system", en: "English", de: "Deutsch",
@@ -73,28 +73,71 @@ const Settings = (() => {
 
   // tags: words as cards; typed one at a time, removed with their x.
   function tags(value, onChange) {
-    const words = value.split(",").map((w) => w.trim()).filter(Boolean);
+    return tagBox(value.split(",").map((w) => w.trim()).filter(Boolean), (words) => onChange(words.join(", ")), true);
+  }
+
+  // tagBox edits a list of words as tags; comma also ends a word if split.
+  function tagBox(start, onChange, split) {
+    const words = [...start];
     const box = h("div", { class: "chips tags" });
     const input = h("input", { type: "text", class: "tag-input", placeholder: T("Add a word …"), spellcheck: "false" });
     function paint() {
       box.replaceChildren(...words.map((w, i) => h("span", { class: "chip on" }, w,
         h("button", { type: "button", class: "tag-x", "aria-label": T("Remove"), text: "×", onclick: () => { words.splice(i, 1); paint(); changed(); } }))), input);
     }
-    const changed = () => onChange(words.join(", "));
+    const changed = () => onChange([...words]);
+    const has = (w) => words.some((x) => x.toLowerCase() === w.toLowerCase());
     const take = () => {
-      for (const w of input.value.split(",").map((x) => x.trim()).filter(Boolean)) if (!words.includes(w)) words.push(w);
+      const parts = split ? input.value.split(",") : [input.value];
+      for (const w of parts.map((x) => x.trim()).filter(Boolean)) if (!has(w)) words.push(w);
       input.value = "";
       paint();
       changed();
       input.focus();
     };
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === ",") { e.preventDefault(); take(); }
+      if (e.key === "Enter" || (split && e.key === ",")) { e.preventDefault(); take(); }
       if (e.key === "Backspace" && !input.value && words.length) { words.pop(); paint(); changed(); input.focus(); }
     });
     input.addEventListener("blur", () => { if (input.value.trim()) take(); });
+    box.set = (list) => { words.splice(0, words.length, ...list); paint(); };
+    box.add = (list) => { const n = words.length; for (const w of list) if (!has(w)) words.push(w); paint(); changed(); return words.length - n; };
     paint();
     return box;
+  }
+
+  // wordsPage: the words that take a subtitle out (cleaner.txt).
+  function wordsPage(data, onChange) {
+    const now = { anywhere: [...data.words.anywhere], whole: [...data.words.whole] };
+    const set = (k) => (list) => { now[k] = list; onChange(now); };
+    const anywhere = tagBox(now.anywhere, set("anywhere"), false);
+    const whole = tagBox(now.whole, set("whole"), false);
+    const file = h("input", { type: "file", accept: ".txt,text/plain", hidden: true });
+    file.addEventListener("change", async () => {
+      const f = file.files[0];
+      file.value = "";
+      if (!f) return;
+      try {
+        const got = await post("/api/words/read", { text: await f.text() });
+        const n = anywhere.add(got.anywhere) + whole.add(got.whole);
+        toast(T("{n} new words taken over.", { n }));
+      } catch (err) { toast(T(err.msg), true); }
+    });
+    const take = h("button", { type: "button", class: "ghost", text: T("Take over an old list …"), onclick: () => file.click() });
+    const reset = h("button", { type: "button", class: "link", text: T("Back to standard"), onclick: () => {
+      anywhere.set(data.standard.anywhere); whole.set(data.standard.whole);
+      now.anywhere = [...data.standard.anywhere]; now.whole = [...data.standard.whole];
+      onChange(now);
+    } });
+    return [
+      h("p", { class: "hint", text: T("A subtitle with one of these words is left out. The speech model sometimes writes such lines into silence or music, like credits of other subtitles or a channel's name.") }),
+      h("div", { class: "setting" }, h("div", { class: "field" }, h("span", { class: "field-label", text: T("Anywhere in the subtitle") }), anywhere,
+        h("span", { class: "hint", text: T("“ZDF” also takes out “Ein Film vom ZDF”.") }))),
+      h("div", { class: "setting" }, h("div", { class: "field" }, h("span", { class: "field-label", text: T("Only as the whole subtitle") }), whole,
+        h("span", { class: "hint", text: T("“2017” takes out a subtitle that says only “2017”, but keeps “Im Jahr 2017”.") }))),
+      h("div", { class: "setting words-buttons" }, take, reset, file,
+        h("span", { class: "hint", text: T("An old list (SuperSubtitler_SRTCleaner.txt next to the old program) is added to these words.") })),
+    ];
   }
 
   // place: a folder or file, typed or chosen in the file window.
@@ -198,8 +241,9 @@ const Settings = (() => {
   }
 
   async function open(info) {
-    let data;
-    try { data = await get("/api/settings"); } catch (err) { toast(T(err.msg), true); return; }
+    let data, words;
+    try { [data, words] = await Promise.all([get("/api/settings"), get("/api/words")]); } catch (err) { toast(T(err.msg), true); return; }
+    let newWords = null;
     const values = {};
     const pages = {};
     const fields = {}; // key -> rebuild(value)
@@ -263,6 +307,7 @@ const Settings = (() => {
       (EXPERT.includes(s.key) ? expert : pages[s.group]).append(row);
     }
     pages.advanced.append(expert);
+    pages.words.append(...wordsPage(words, (w) => { newWords = w; }));
     markPreset();
     look.paint(); // now that every value is known
     show("general");
@@ -271,10 +316,12 @@ const Settings = (() => {
     save.addEventListener("click", async () => {
       const changed = {};
       for (const s of data.settings) if (values[s.key] !== s.value) changed[s.key] = values[s.key];
-      if (!Object.keys(changed).length) { closeDialog(); return; }
+      if (!Object.keys(changed).length && !newWords) { closeDialog(); return; }
       save.disabled = true;
       try {
-        const r = await post("/api/settings", { values: changed });
+        if (newWords) await post("/api/words", newWords);
+        newWords = null;
+        const r = Object.keys(changed).length ? await post("/api/settings", { values: changed }) : {};
         closeDialog();
         toast(r.restart ? T("Saved. The new port counts from the next start.") : T("Saved."));
         if ("uiLanguage" in changed && changed.uiLanguage !== "auto") I18N.set(changed.uiLanguage);

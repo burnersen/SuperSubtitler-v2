@@ -419,3 +419,4 @@ input.short { max-width: 140px; }
 details.expert { border: 1px solid var(--border); border-radius: var(--radius-s); padding: 10px 14px; margin-top: 6px; }
 details.expert summary { cursor: pointer; font-weight: 700; font-size: 13.5px; }
 details.expert[open] summary { margin-bottom: 12px; }
+.words-buttons { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

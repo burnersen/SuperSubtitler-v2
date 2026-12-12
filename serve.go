@@ -387,6 +387,9 @@ func (s *webServer) routes() http.Handler {
 	mux.HandleFunc("/api/setup", requireJSON(s.startSetup))
 	mux.HandleFunc("/api/show", requireJSON(s.show))
 	mux.HandleFunc("/api/pick", requireJSON(s.pick))
+	mux.HandleFunc("GET /api/words", s.words)
+	mux.HandleFunc("/api/words", requireJSON(s.saveWords))
+	mux.HandleFunc("/api/words/read", requireJSON(s.readWords))
 	mux.HandleFunc("/api/quit", requireJSON(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"ok": true})
 		// Ended on purpose: the console window closes at once, it does not

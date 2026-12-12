@@ -45,7 +45,7 @@ env:
   WHISPER_COMMIT: 96ec4d9823e9d0211944172da35f9f29134af990
   # Raise with every change of engine/ that users need: a package never
   # changes under its name, older program versions keep theirs.
-  ENGINE_BUILD: "8"
+  ENGINE_BUILD: "9"
   VULKAN_VERSION: 1.4.313.0
   VULKAN_VERSION_WIN: 1.4.313.2
 

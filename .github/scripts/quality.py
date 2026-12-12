@@ -25,12 +25,12 @@ LEAD = 0.15  # s, as dtwLeadMs on the Go side: a word starts this much before it
 failed = []
 
 
-def hear(name, *extra):
+def hear(name, *extra, music=False):
     f32 = os.path.join(tempfile.gettempdir(), name + ".f32")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(data, name + ".flac"),
                     "-ac", "1", "-ar", "16000", "-f", "f32le", f32], check=True)
     out = subprocess.run([engine, "transcribe", "--model", model, "--audio", f32, "--language", "en",
-                          "--vad-model", vad, "--beam", "5", "--dtw", "turbo",
+                          *([] if music else ["--vad-model", vad]), "--beam", "5", "--dtw", "turbo",
                           "--prompt", "Hello, welcome. How are you? I'm fine, thanks.", *extra],
                          check=True, capture_output=True)
     return json.loads(out.stdout.decode("utf-8", "replace"))
@@ -94,6 +94,16 @@ de = sum(s.get("lang") == "de" for s in inside)
 check(inside and de >= 0.8 * len(inside), f"mix: {de} of {len(inside)} segments of the German part found as German")
 wrong = sum(bool(s.get("lang")) for s in outside)
 check(wrong == 0, f"mix: {wrong} segments of the English parts taken for another language (none allowed)")
+
+# 4. The same in music mode (no silence filter, one pass over the whole
+# track): the language is checked piece by piece, gaps included.
+segs = hear("mix", "--other-languages", music=True)["segments"]
+inside = [s for s in segs if 42000 <= s["t0"] <= 68000]
+outside = [s for s in segs if s["t1"] < 38000 or s["t0"] > 72000]
+de = sum(s.get("lang") == "de" for s in inside)
+check(inside and de >= 0.8 * len(inside), f"mix, music mode: {de} of {len(inside)} segments of the German part found as German")
+wrong = sum(bool(s.get("lang")) for s in outside)
+check(wrong == 0, f"mix, music mode: {wrong} segments of the English parts taken for another language (none allowed)")
 
 if failed:
     print(f"\n{len(failed)} quality checks failed")

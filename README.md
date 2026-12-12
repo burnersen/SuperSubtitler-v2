@@ -61,7 +61,7 @@ The first start downloads the speech engine, FFmpeg and a speech model once (abo
 
 - **Every audio track, every language:** it listens to each track, finds out which language is spoken there (also when the file says otherwise) and writes subtitles for the best track of every language. Commentary and audio description tracks are left out by themselves.
 - **Finds the voices:** in 5.1 and 7.1 sound the voices sit on the centre channel; it takes that one. When the channels were mixed up, it hears them one by one and takes the one with the voices.
-- **Clean subtitles:** a silence filter keeps it from making things up in music and pauses, and a cleaner removes the usual leftovers ("Subtitles by …", "Thanks for watching"). The list is a text file you can extend.
+- **Clean subtitles:** a silence filter keeps it from making things up in music and pauses, and a cleaner removes the usual leftovers ("Subtitles by …", a channel's name). You edit its words in Settings > Filter words, and "Take over an old list" reads the list of SuperSubtitler 1.
 - **Subtitles as they should be:** at most 42 characters per line, two lines, readable speed, no flicker, timed to the words. All of it can be set.
 - **MKV or MP4:** a copy of the video with every track kept and the new subtitles inside, with their language set. Or only the `.srt` files.
 - **Watched folder:** every video that lands in a folder you choose gets subtitles by itself.
@@ -71,7 +71,7 @@ The first start downloads the speech engine, FFmpeg and a speech model once (abo
 - **Subtitles in your language:** it translates the subtitles into other languages too, for example German subtitles for an English film (`-to:de`, or "Also subtitles in" on the page). The translator (MADLAD-400 by Google, about 400 languages) is downloaded once, only when you use it. The speech model can also write English subtitles for anything directly.
 - **Translate subtitles that are there:** a video that already has good subtitles (a track or an `.srt` next to it) gets them in other languages, line by line with the same times, without hearing the sound ("Translate existing subtitles" on the page, or `-fromsub`).
 - **Other languages inside a track:** an English song or a Russian scene in a German film is written down in its own language and translated into German for the German subtitles.
-- **Music and concerts:** with "Music or concert" (or `-music`) the sung text gets subtitles too.
+- **Music and concerts:** with "Music or concert" (or `-music`) the sung text gets subtitles too, a song in another language included.
 - **You choose the subtitle tracks:** keep the old subtitle tracks of the video, only the new ones, or only certain languages. Audio tracks always stay.
 - **Processor or graphics card:** runs on any processor; any graphics card with a Vulkan driver (NVIDIA, AMD, Intel) makes it much faster.
 - **Your files are safe:** the video is never changed; results are written next to it. Nothing is uploaded anywhere, the page runs on this computer only.
