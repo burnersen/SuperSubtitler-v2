@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -216,6 +217,29 @@ std::vector<std::pair<int, int>> detect_speech(whisper_vad_context * v, const Ar
     return out;
 }
 
+// into_sound moves the start of every speech part back over the sound
+// right before it, up to 10 s: the filter hears a voice under music or
+// noise only late or not at all (a host talking over the intro music was
+// found 7 s late), while the model hears it well. Real silence stops it,
+// so quiet pauses stay out.
+void into_sound(std::vector<std::pair<int, int>> & sp, const std::vector<float> & pcm) {
+    const int block = kRate / 2, most = 10 * kRate;
+    const double quiet = 0.01; // RMS, about -40 dBFS: silence and room tone are below
+    auto loud = [&](int b0) {
+        double sum = 0;
+        for (int i = b0; i < b0 + block; i++) sum += (double) pcm[i] * pcm[i];
+        return std::sqrt(sum / block) >= quiet;
+    };
+    int floor = 0;
+    for (auto & p : sp) {
+        const int limit = std::max(floor, p.first - most);
+        int s = p.first;
+        while (s - block >= limit && loud(s - block)) s -= block;
+        p.first = s;
+        floor = p.second;
+    }
+}
+
 // speech finds the speech in the audio. When the filter hears almost none
 // (loud music or noise under the voices), it listens again less strictly,
 // and if that finds little too, all of the audio counts as speech: better
@@ -239,6 +263,7 @@ std::vector<std::pair<int, int>> speech(const Args & a, const std::vector<float>
         sp = detect_speech(v, a, 0.2f, pcm);
     }
     whisper_vad_free(v);
+    into_sound(sp, pcm);
     if (long_audio && share(sp) < enough) {
         std::fprintf(stderr, "ssv2-engine: still little speech found (%.0f %%), hearing all of the audio\n", share(sp) * 100);
         sp.assign(1, {0, (int) pcm.size()});
@@ -247,17 +272,36 @@ std::vector<std::pair<int, int>> speech(const Args & a, const std::vector<float>
 }
 
 // windows groups the speech into pieces of the original audio of at most
-// 30 seconds (what the model hears at once); a longer speech is cut. Each
+// 30 seconds (what the model hears at once); a longer speech is cut in its
+// quietest moment near the end of a piece. Each
 // piece starts a little earlier than the filter heard speech (1 s, and at
 // the very start of the audio when the first speech is in its first 30 s):
 // a soft first word under music or noise is easily missed by the filter.
-std::vector<std::pair<int, int>> windows(const std::vector<std::pair<int, int>> & sp, int n_samples) {
+// quiet_cut finds the quietest moment between lo and hi (samples): a long
+// speech is cut there, in a pause, and not in the middle of a sentence,
+// which the model then often drops at the end of the first piece.
+int quiet_cut(const std::vector<float> & pcm, int lo, int hi) {
+    const int frame = kRate / 5;
+    int best = hi;
+    double best_e = -1;
+    for (int f = std::max(lo, 0); f + frame <= hi; f += frame / 2) {
+        double e = 0;
+        for (int i = f; i < f + frame; i++) e += (double) pcm[i] * pcm[i];
+        if (best_e < 0 || e < best_e) best_e = e, best = f + frame / 2;
+    }
+    return best;
+}
+
+std::vector<std::pair<int, int>> windows(const std::vector<std::pair<int, int>> & sp, const std::vector<float> & pcm) {
+    const int n_samples = (int) pcm.size();
     const int max_len = 30 * kRate - kLeadIn, lead = kRate * 3 / 2, tail = kRate / 2; // with the lead-in one pass of the model
+    const int search = 8 * kRate; // a cut is looked for in the last 8 s of a piece
     std::vector<std::pair<int, int>> out;
     for (const auto & piece : sp) {
         const int s0 = piece.first, s1 = piece.second;
-        for (int s = s0; s < s1; s += max_len) {
-            int e = std::min(s1, s + max_len);
+        for (int s = s0, e = 0; s < s1; s = e) {
+            e = std::min(s1, s + max_len);
+            if (e < s1) e = quiet_cut(pcm, e - search, e);
             if (!out.empty() && e - out.back().first <= max_len) {
                 out.back().second = e;
             } else {
@@ -352,7 +396,7 @@ int transcribe(const Args & a) {
         win.push_back({0, (int) pcm.size()});
     } else {
         sp = speech(a, pcm);
-        win = windows(sp, (int) pcm.size());
+        win = windows(sp, pcm);
     }
     double total = 0;
     for (const auto & w : win) total += w.second - w.first;
