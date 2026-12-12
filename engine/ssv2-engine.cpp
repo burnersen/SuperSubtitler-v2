@@ -10,11 +10,17 @@
 //   ssv2-engine transcribe --model M --audio A [--language L|auto] [--translate]
 //                          [--vad-model V] [--vad-threshold T] [--vad-pad MS]
 //                          [--threads N] [--beam N] [--prompt TEXT] [--no-gpu]
+//                          [--dtw turbo|large-v3|small]
 //
-// A is raw 16 kHz mono float32 (FFmpeg: -f f32le). Token times are on the
-// original timeline even with the silence filter (whisper.cpp maps them back),
-// which whisper-cli's JSON does not do. Progress goes to stderr as lines
-// "progress N"; whisper.cpp's own messages also go to stderr.
+// A is raw 16 kHz mono float32 (FFmpeg: -f f32le). With the silence filter
+// the engine finds the speech itself and hears it in windows of up to 30
+// seconds of the original audio, so every time is on the original timeline
+// as it is: whisper.cpp's own filter glues the speech together and maps the
+// times back by stretching, which puts words into the silence. With --dtw
+// every token also gets "td", its time from the attention of the model
+// (whisper.cpp's DTW), far closer to the moment it is spoken than the
+// timestamp tokens. Progress goes to stderr as lines "progress N";
+// whisper.cpp's own messages also go to stderr.
 
 #include "whisper.h"
 #include "ggml-backend.h"
@@ -31,7 +37,7 @@
 namespace {
 
 struct Args {
-    std::string cmd, model, audio, language = "auto", vad_model, prompt, offsets;
+    std::string cmd, model, audio, language = "auto", vad_model, prompt, offsets, dtw;
     bool translate = false, no_gpu = false;
     float vad_threshold = 0.5f;
     int vad_pad = 200, threads = 0, beam = 5;
@@ -64,6 +70,7 @@ Args parse(int argc, char ** argv) {
         else if (k == "--prompt") a.prompt = next();
         else if (k == "--offsets") a.offsets = next();
         else if (k == "--no-gpu") a.no_gpu = true;
+        else if (k == "--dtw") a.dtw = next();
         else fail("unknown argument " + k);
     }
     if (a.threads <= 0) {
@@ -110,6 +117,18 @@ whisper_context * load(const Args & a) {
     ggml_backend_load_all();
     whisper_context_params cp = whisper_context_default_params();
     cp.use_gpu = !a.no_gpu;
+    if (!a.dtw.empty()) {
+        static const std::map<std::string, whisper_alignment_heads_preset> presets = {
+            {"turbo", WHISPER_AHEADS_LARGE_V3_TURBO}, {"large-v3", WHISPER_AHEADS_LARGE_V3},
+            {"small", WHISPER_AHEADS_SMALL}, {"small.en", WHISPER_AHEADS_SMALL_EN},
+            {"medium", WHISPER_AHEADS_MEDIUM}, {"base", WHISPER_AHEADS_BASE}, {"tiny", WHISPER_AHEADS_TINY},
+        };
+        auto it = presets.find(a.dtw);
+        if (it == presets.end()) fail("unknown --dtw " + a.dtw);
+        cp.dtw_token_timestamps = true;
+        cp.dtw_aheads_preset = it->second;
+        cp.flash_attn = false; // DTW needs the attention weights
+    }
     whisper_context * ctx = whisper_init_from_file_with_params(a.model.c_str(), cp);
     if (!ctx) fail("cannot load the model " + a.model, 4);
     return ctx;
@@ -154,19 +173,116 @@ int detect(const Args & a) {
     return 0;
 }
 
-void on_progress(whisper_context *, whisper_state *, int progress, void *) {
-    std::fprintf(stderr, "progress %d\n", progress);
+// Progress over all windows: each window reports 0..100 of its own part.
+struct Progress {
+    double done = 0, part = 1; // share of the whole audio before and in this window
+    int last = -1;
+};
+
+void on_progress(whisper_context *, whisper_state *, int progress, void * user) {
+    auto * pr = (Progress *) user;
+    int all = (int) (100 * (pr->done + pr->part * progress / 100.0));
+    if (all == pr->last) return;
+    pr->last = all;
+    std::fprintf(stderr, "progress %d\n", std::min(all, 100));
     std::fflush(stderr);
+}
+
+constexpr int kRate = 16000;
+
+// speech finds the speech in the audio with the silence filter, in samples.
+std::vector<std::pair<int, int>> speech(const Args & a, const std::vector<float> & pcm) {
+    whisper_vad_context_params vcp = whisper_vad_default_context_params();
+    vcp.n_threads = a.threads;
+    vcp.use_gpu = false; // small; the processor is quick enough and always there
+    whisper_vad_context * v = whisper_vad_init_from_file_with_params(a.vad_model.c_str(), vcp);
+    if (!v) fail("cannot load the silence filter " + a.vad_model, 4);
+    whisper_vad_params vp = whisper_vad_default_params();
+    vp.threshold = a.vad_threshold;
+    vp.speech_pad_ms = a.vad_pad;
+    whisper_vad_segments * segs = whisper_vad_segments_from_samples(v, vp, pcm.data(), (int) pcm.size());
+    if (!segs) fail("the silence filter failed", 6);
+    std::vector<std::pair<int, int>> out;
+    for (int i = 0; i < whisper_vad_segments_n_segments(segs); i++) {
+        // centiseconds to samples
+        int s0 = (int) (whisper_vad_segments_get_segment_t0(segs, i) * kRate / 100);
+        int s1 = (int) (whisper_vad_segments_get_segment_t1(segs, i) * kRate / 100);
+        s0 = std::clamp(s0, 0, (int) pcm.size());
+        s1 = std::clamp(s1, s0, (int) pcm.size());
+        if (s1 > s0) out.push_back({s0, s1});
+    }
+    whisper_vad_free_segments(segs);
+    whisper_vad_free(v);
+    return out;
+}
+
+// windows groups the speech into pieces of the original audio of at most
+// 30 seconds (what the model hears at once); a longer speech is cut.
+std::vector<std::pair<int, int>> windows(const std::vector<std::pair<int, int>> & sp) {
+    const int max_len = 30 * kRate;
+    std::vector<std::pair<int, int>> out;
+    for (auto [s0, s1] : sp) {
+        for (int s = s0; s < s1; s += max_len) {
+            int e = std::min(s1, s + max_len);
+            if (!out.empty() && e - out.back().first <= max_len) {
+                out.back().second = e;
+            } else {
+                out.push_back({s, e});
+            }
+        }
+    }
+    return out;
+}
+
+void hex(std::string & out, const char * text) {
+    // As hex: a token may end in the middle of a UTF-8 character
+    // (Chinese, Japanese), which no JSON string can carry.
+    for (const unsigned char * c = (const unsigned char *) text; *c; c++) {
+        char h[3];
+        std::snprintf(h, sizeof h, "%02x", *c);
+        out += h;
+    }
+}
+
+// segments appends the result of one window; offset in ms.
+void segments(whisper_context * ctx, int64_t offset, bool dtw, bool & first_seg, std::string & out) {
+    const int n = whisper_full_n_segments(ctx);
+    const whisper_token eot = whisper_token_eot(ctx);
+    for (int i = 0; i < n; i++) {
+        if (!first_seg) out += ',';
+        first_seg = false;
+        out += "{\"t0\":" + std::to_string(offset + whisper_full_get_segment_t0(ctx, i) * 10) +
+               ",\"t1\":" + std::to_string(offset + whisper_full_get_segment_t1(ctx, i) * 10) +
+               ",\"no_speech\":" + std::to_string(whisper_full_get_segment_no_speech_prob(ctx, i)) + ",\"text\":";
+        json_str(out, whisper_full_get_segment_text(ctx, i));
+        out += ",\"tokens\":[";
+        const int nt = whisper_full_n_tokens(ctx, i);
+        bool first = true;
+        for (int j = 0; j < nt; j++) {
+            whisper_token_data d = whisper_full_get_token_data(ctx, i, j);
+            if (d.id >= eot) continue; // special tokens: timestamps, start, end
+            if (!first) out += ',';
+            first = false;
+            out += "{\"t0\":" + std::to_string(offset + whisper_full_get_token_t0(ctx, i, j) * 10) +
+                   ",\"t1\":" + std::to_string(offset + whisper_full_get_token_t1(ctx, i, j) * 10);
+            if (dtw && d.t_dtw >= 0) out += ",\"td\":" + std::to_string(offset + d.t_dtw * 10);
+            out += ",\"p\":" + std::to_string(d.p) + ",\"hex\":\"";
+            hex(out, whisper_full_get_token_text(ctx, i, j));
+            out += "\"}";
+        }
+        out += "]}";
+    }
 }
 
 int transcribe(const Args & a) {
     whisper_context * ctx = load(a);
     std::vector<float> pcm = read_audio(a.audio);
+    std::string language = a.language;
 
+    Progress pr;
     whisper_full_params p = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
     p.n_threads = a.threads;
     p.translate = a.translate;
-    p.language = a.language.c_str();
     p.detect_language = false;
     p.no_context = true;        // never carry text into the next window: breaks repetition loops
     p.token_timestamps = true;
@@ -179,54 +295,38 @@ int transcribe(const Args & a) {
     p.greedy.best_of = a.beam;
     if (!a.prompt.empty()) p.initial_prompt = a.prompt.c_str();
     p.progress_callback = on_progress;
-    if (!a.vad_model.empty()) {
-        p.vad = true;
-        p.vad_model_path = a.vad_model.c_str();
-        p.vad_params = whisper_vad_default_params();
-        p.vad_params.threshold = a.vad_threshold;
-        p.vad_params.speech_pad_ms = a.vad_pad;
+    p.progress_callback_user_data = &pr;
+
+    std::vector<std::pair<int, int>> sp, win;
+    if (a.vad_model.empty()) {
+        win.push_back({0, (int) pcm.size()});
+    } else {
+        sp = speech(a, pcm);
+        win = windows(sp);
     }
-    if (whisper_full(ctx, p, pcm.data(), (int) pcm.size()) != 0) fail("the transcription failed", 6);
+    double total = 0;
+    for (auto [s, e] : win) total += e - s;
+
+    std::string segs;
+    bool first_seg = true;
+    const char * found = nullptr;
+    for (auto [s, e] : win) {
+        if (e - s < kRate / 10) continue; // under 0.1 s: nothing to hear
+        p.language = language.c_str();
+        pr.part = (e - s) / total;
+        if (whisper_full(ctx, p, pcm.data() + s, e - s) != 0) fail("the transcription failed", 6);
+        if (!found) found = whisper_lang_str(whisper_full_lang_id(ctx));
+        if (language == "auto" && found) language = found; // one language for the whole track
+        segments(ctx, (int64_t) s * 1000 / kRate, !a.dtw.empty(), first_seg, segs);
+        pr.done += pr.part;
+    }
 
     std::string out = "{\"language\":";
-    json_str(out, whisper_lang_str(whisper_full_lang_id(ctx)));
-    out += ",\"segments\":[";
-    const int n = whisper_full_n_segments(ctx);
-    const whisper_token eot = whisper_token_eot(ctx);
-    for (int i = 0; i < n; i++) {
+    json_str(out, found ? found : (language == "auto" ? "" : language.c_str()));
+    out += ",\"segments\":[" + segs + "],\"speech\":[";
+    for (size_t i = 0; i < sp.size(); i++) {
         if (i) out += ',';
-        out += "{\"t0\":" + std::to_string(whisper_full_get_segment_t0(ctx, i) * 10) +
-               ",\"t1\":" + std::to_string(whisper_full_get_segment_t1(ctx, i) * 10) +
-               ",\"no_speech\":" + std::to_string(whisper_full_get_segment_no_speech_prob(ctx, i)) + ",\"text\":";
-        json_str(out, whisper_full_get_segment_text(ctx, i));
-        out += ",\"tokens\":[";
-        const int nt = whisper_full_n_tokens(ctx, i);
-        bool first = true;
-        for (int j = 0; j < nt; j++) {
-            whisper_token id = whisper_full_get_token_id(ctx, i, j);
-            if (id >= eot) continue; // special tokens: timestamps, start, end
-            if (!first) out += ',';
-            first = false;
-            out += "{\"t0\":" + std::to_string(whisper_full_get_token_t0(ctx, i, j) * 10) +
-                   ",\"t1\":" + std::to_string(whisper_full_get_token_t1(ctx, i, j) * 10) +
-                   ",\"p\":" + std::to_string(whisper_full_get_token_p(ctx, i, j)) + ",\"hex\":\"";
-            // As hex: a token may end in the middle of a UTF-8 character
-            // (Chinese, Japanese), which no JSON string can carry.
-            for (const unsigned char * c = (const unsigned char *) whisper_full_get_token_text(ctx, i, j); *c; c++) {
-                char h[3];
-                std::snprintf(h, sizeof h, "%02x", *c);
-                out += h;
-            }
-            out += "\"}";
-        }
-        out += "]}";
-    }
-    out += "],\"speech\":[";
-    const int nv = whisper_full_n_vad_segments(ctx);
-    for (int i = 0; i < nv; i++) {
-        if (i) out += ',';
-        out += "[" + std::to_string(whisper_full_get_vad_segment_t0(ctx, i) * 10) + "," +
-               std::to_string(whisper_full_get_vad_segment_t1(ctx, i) * 10) + "]";
+        out += "[" + std::to_string((int64_t) sp[i].first * 1000 / kRate) + "," + std::to_string((int64_t) sp[i].second * 1000 / kRate) + "]";
     }
     out += "]}\n";
     std::fputs(out.c_str(), stdout);
