@@ -127,7 +127,8 @@ const UI = (() => {
 
   function confirmDialog(title, text, yes, danger) {
     return new Promise((resolve) => {
-      const done = (v) => { closeDialog(); resolve(v); };
+      // resolve first: closeDialog runs onClose, which would answer "no".
+      const done = (v) => { resolve(v); closeDialog(); };
       openDialog([
         h("h2", { text: title }),
         h("p", { text }),

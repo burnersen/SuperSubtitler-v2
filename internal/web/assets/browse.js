@@ -204,13 +204,10 @@ const Browse = (() => {
         chosen.set(r.paths[0], r.paths[0]);
         toast(T("Every video in this folder and the folders inside it is taken."));
       } else r.paths.forEach((p) => chosen.set(p, p.split(/[\\/]/).pop()));
+      listArea.hidden = false; // shows what was chosen, ticked
+      showList.hidden = true;
       await go(folder ? r.paths[0] : folderOf(r.paths[0]));
     }
-    const pickBar = h("div", { class: "row pickbar", hidden: !info.picker },
-      h("button", { type: "button", class: "primary", text: T("Choose files …"), onclick: () => pickSys(false) }),
-      h("button", { type: "button", class: "ghost", text: T("Choose a folder …"), onclick: () => pickSys(true) }),
-      h("span", { class: "hint", text: T("or drag videos and recordings onto this page") }));
-
     const wholeFolder = h("button", { type: "button", class: "link", text: T("Choose this whole folder") });
     wholeFolder.addEventListener("click", () => {
       if (!current) return;
@@ -224,6 +221,21 @@ const Browse = (() => {
       current.files.filter((f) => !f.made).forEach((f) => chosen.set(f.path, f.name));
       go(current.path);
     });
+
+    // With a file window the list of the page is folded away: one way to
+    // choose, not two. It opens to show what was chosen, or on request.
+    const listArea = h("div", { class: "list-area", hidden: !!info.picker && !pre },
+      crumbs,
+      h("div", { class: "pathbar" }, pathInput, h("button", { type: "button", class: "ghost", text: T("Open"), onclick: () => go(pathInput.value.trim()) })),
+      listBox,
+      h("div", { class: "choose-line" }, count, h("span", {}, allFiles, " · ", wholeFolder)));
+    const showList = h("button", { type: "button", class: "link", text: T("Look through the folders here instead"), hidden: !listArea.hidden,
+      onclick: () => { listArea.hidden = false; showList.hidden = true; } });
+    const pickBar = h("div", { class: "row pickbar", hidden: !info.picker },
+      h("button", { type: "button", class: "primary", text: T("Choose files …"), onclick: () => pickSys(false) }),
+      h("button", { type: "button", class: "ghost", text: T("Choose a folder …"), onclick: () => pickSys(true) }),
+      h("span", { class: "hint", text: T("or drag videos and recordings onto this page") }), showList);
+
 
     let looking = null; // the AbortController while tracks are listened to
     // listen hears every audio track and turns on the best of every
@@ -291,10 +303,7 @@ const Browse = (() => {
       h("h2", { text: T("Add videos") }),
       pre ? h("p", { class: "note", text: T("Dragged in: the results go to {dir}", { dir: pre.results }) }) : null,
       pickBar,
-      crumbs,
-      h("div", { class: "pathbar" }, pathInput, h("button", { type: "button", class: "ghost", text: T("Open"), onclick: () => go(pathInput.value.trim()) })),
-      listBox,
-      h("div", { class: "choose-line" }, count, h("span", {}, allFiles, " · ", wholeFolder)),
+      listArea,
       errBox,
       h("div", { class: "options" },
         h("p", { class: "hint", text: T("Prefilled from the settings; a change here counts for these videos only.") }),

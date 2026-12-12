@@ -110,7 +110,7 @@ func MP4Problem(s Stream) string {
 	case "attachment":
 		return "attached files (e.g. fonts)"
 	case "data":
-		return "data tracks"
+		return "" // left out of every result (MuxArgs)
 	}
 	if name, ok := mp4Names[codec]; ok {
 		return name
@@ -145,14 +145,22 @@ func MuxArgs(src *Info, subs []Subtitle, keep Keep, mp4 bool, out string) []stri
 		args = append(args, "-i", s.Path)
 	}
 	args = append(args, "-map", "0")
+	// Data tracks (the timecode of a camera or a TV recording) go into
+	// neither MKV nor MP4: FFmpeg ends with "codec not supported". They
+	// are left out; nothing plays them.
 	old := 0
+	var toSRT []int // old subtitles MKV cannot take as they are
 	for _, s := range src.Streams {
-		if s.CodecType != "subtitle" {
-			continue
-		}
-		if keep.keepsOld(s) {
+		switch {
+		case s.CodecType == "data":
+			args = append(args, "-map", "-0:"+strconv.Itoa(s.Index))
+		case s.CodecType != "subtitle":
+		case keep.keepsOld(s):
+			if strings.EqualFold(s.CodecName, "mov_text") {
+				toSRT = append(toSRT, old)
+			}
 			old++
-		} else {
+		default:
 			args = append(args, "-map", "-0:"+strconv.Itoa(s.Index))
 		}
 	}
@@ -164,7 +172,12 @@ func MuxArgs(src *Info, subs []Subtitle, keep Keep, mp4 bool, out string) []stri
 		args = append(args, "-c:s", "mov_text", "-movflags", "+faststart")
 	} else {
 		args = append(args, "-c:s", "copy")
-		// Text subtitles stay as they are; new SRTs need no conversion either.
+		// Text subtitles stay as they are; new SRTs need no conversion
+		// either. Those of an MP4 (mov_text) become SRT: MKV has no place
+		// for them.
+		for _, k := range toSRT {
+			args = append(args, "-c:s:"+strconv.Itoa(k), "srt")
+		}
 	}
 	for i := 0; i < old; i++ {
 		args = append(args, "-disposition:s:"+strconv.Itoa(i), "0")
@@ -209,8 +222,13 @@ func Mux(ctx context.Context, t Tools, src *Info, subs []Subtitle, keep Keep, mp
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return userr.New(fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String())),
-			"Cannot write "+out, "Check the free space. The subtitles (.srt) are finished anyway; the log file has FFmpeg's message.")
+		msg := strings.TrimSpace(stderr.String())
+		last := msg[strings.LastIndex(msg, "\n")+1:]
+		if first, _, ok := strings.Cut(msg, "\n"); ok {
+			last = first // the first line says what went wrong, the rest follows from it
+		}
+		return userr.New(fmt.Errorf("%w: %s", err, msg),
+			"Cannot write "+out, "The subtitles (.srt) are finished anyway. FFmpeg says: "+last)
 	}
 	check, err := Probe(ctx, t, tmp)
 	if err != nil {
@@ -218,7 +236,7 @@ func Mux(ctx context.Context, t Tools, src *Info, subs []Subtitle, keep Keep, mp
 	}
 	want := len(keep.Subs(subs))
 	for _, s := range src.Streams {
-		if s.CodecType != "subtitle" || keep.keepsOld(s) {
+		if s.CodecType != "data" && (s.CodecType != "subtitle" || keep.keepsOld(s)) {
 			want++
 		}
 	}

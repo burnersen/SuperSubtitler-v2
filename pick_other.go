@@ -37,6 +37,12 @@ func pickFiles(ctx context.Context, folder bool, dir, title string, exts []strin
 	if tool == "" {
 		return nil, errNoPicker
 	}
+	// Linux file windows match names case by case: a camera's FILM.MP4 too.
+	var both []string
+	for _, e := range exts {
+		both = append(both, e, strings.ToUpper(e))
+	}
+	exts = both
 	if dir != "" && !strings.HasSuffix(dir, "/") {
 		dir += "/"
 	}
