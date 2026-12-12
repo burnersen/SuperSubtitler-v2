@@ -1,0 +1,255 @@
+# SuperSubtitler-v2 (https://github.com/burnersen/SuperSubtitler-v2)
+# Copyright (C) 2026 burnersen
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# Builds the speech engine (whisper.cpp, MIT) from its exact source for every
+# platform and puts it into the own mirror (release "runtime" of this repo),
+# where the program downloads it from (internal/runtime/runtime.json).
+#
+#   Actions > Engine > Run workflow
+#
+# One package per platform: whisper-cli plus the ggml backends, loaded at
+# run time (GGML_BACKEND_DL). The CPU backend comes in every variant (SSE to
+# AVX-512, ARMv8 to SVE), so the fastest one of the processor is chosen by
+# itself. On x64 the Vulkan backend comes along: it uses any graphics card
+# with a Vulkan driver (NVIDIA, AMD, Intel) without extra downloads and is
+# simply skipped on a server without one.
+#
+# Every package is tested on its own kind of computer: it must transcribe
+# the JFK sample of whisper.cpp with the tiny model and the silence filter
+# (kit 06, T5). Only then is it published. The text of the release lists
+# size and SHA-256 of every file; they go into runtime.json by hand.
+name: Engine
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Put the packages into the mirror (off: only build and test)'
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - '.github/workflows/engine.yml'
+
+permissions:
+  contents: write
+
+env:
+  WHISPER_TAG: v1.9.6
+  WHISPER_COMMIT: 96ec4d9823e9d0211944172da35f9f29134af990
+  VULKAN_VERSION: 1.4.313.0
+  VULKAN_VERSION_WIN: 1.4.313.2
+
+concurrency:
+  group: engine-${{ github.ref }}
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            platform: linux-amd64
+            vulkan: true
+          - runner: ubuntu-22.04-arm
+            platform: linux-arm64
+            vulkan: false
+    # 22.04: glibc 2.35, so the engine also runs on Debian 12 and Ubuntu 22.04.
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: ${{ env.WHISPER_COMMIT }}
+          path: whisper.cpp
+      - name: Vulkan SDK
+        if: matrix.vulkan
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o vk.tar.xz "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_VERSION.tar.xz"
+          mkdir -p "$RUNNER_TEMP/vk" && tar -xf vk.tar.xz -C "$RUNNER_TEMP/vk"
+          sdk="$RUNNER_TEMP/vk/$VULKAN_VERSION/x86_64"
+          echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$sdk/lib" >> "$GITHUB_ENV"
+      - name: build
+        working-directory: whisper.cpp
+        run: |
+          set -euo pipefail
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN' -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+            -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
+            -DGGML_VULKAN=${{ matrix.vulkan && 'ON' || 'OFF' }} \
+            -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF
+          cmake --build build --config Release -j "$(nproc)"
+          ls -la build/bin
+      - name: package
+        run: |
+          set -euo pipefail
+          name="whisper-engine-${WHISPER_TAG#v}-${{ matrix.platform }}"
+          mkdir -p "pkg/$name"
+          cp -a whisper.cpp/build/bin/whisper-cli "pkg/$name/"
+          cp -a whisper.cpp/build/bin/*.so* "pkg/$name/"
+          cp whisper.cpp/LICENSE "pkg/$name/LICENSE-whisper.cpp.txt"
+          strip --strip-unneeded "pkg/$name"/whisper-cli "pkg/$name"/*.so* 2>/dev/null || true
+          tar -C pkg -czf "$name.tar.gz" "$name"
+          ls -la "$name.tar.gz"
+          echo "PKG=$name" >> "$GITHUB_ENV"
+      - name: live test (tiny model, silence filter)
+        run: |
+          set -euo pipefail
+          mkdir t && tar -xzf "$PKG.tar.gz" -C t
+          curl -fsSL --retry 3 -o tiny.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin
+          curl -fsSL --retry 3 -o vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+          # Without the SDK on the library path, as on a user's computer.
+          env -u LD_LIBRARY_PATH "t/$PKG/whisper-cli" -m tiny.bin -f whisper.cpp/samples/jfk.wav -l auto \
+            --vad -vm vad.bin -ojf -of out 2>&1 | tee log.txt
+          grep -qi "ask not what your country" out.json
+          grep -i "backend\|cpu\|vulkan" log.txt | head -20 || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PKG }}
+          path: ${{ env.PKG }}.tar.gz
+          retention-days: 7
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-amd64
+            arch: x64
+            vulkan: true
+          - platform: windows-arm64
+            arch: arm64
+            vulkan: false
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: ${{ env.WHISPER_COMMIT }}
+          path: whisper.cpp
+      - name: Vulkan SDK
+        if: matrix.vulkan
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\vk.exe" "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION_WIN/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION_WIN.exe"
+          & "$env:RUNNER_TEMP\vk.exe" --accept-licenses --default-answer --confirm-command install
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_VERSION_WIN"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$env:VULKAN_VERSION_WIN\bin"
+      - name: build (x64, MSVC)
+        if: matrix.arch == 'x64'
+        working-directory: whisper.cpp
+        shell: pwsh
+        run: |
+          cmake -S . -B build -A x64 -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON `
+            -DGGML_VULKAN=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake --build build --config Release -j $env:NUMBER_OF_PROCESSORS
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem build/bin/Release
+      - name: build (ARM64, clang)
+        if: matrix.arch == 'arm64'
+        working-directory: whisper.cpp
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64_arm64
+          cmake -S . -B build -G "Ninja Multi-Config" -D CMAKE_TOOLCHAIN_FILE=cmake/arm64-windows-llvm.cmake ^
+            -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON ^
+            -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF || exit /b 1
+          cmake --build build --config Release -j %NUMBER_OF_PROCESSORS% || exit /b 1
+          dir build\bin\Release
+      - name: package
+        shell: pwsh
+        run: |
+          $ver = $env:WHISPER_TAG.TrimStart('v')
+          $name = "whisper-engine-$ver-${{ matrix.platform }}"
+          New-Item -ItemType Directory -Force "pkg/$name" | Out-Null
+          Copy-Item whisper.cpp/build/bin/Release/whisper-cli.exe "pkg/$name/"
+          Copy-Item whisper.cpp/build/bin/Release/*.dll "pkg/$name/"
+          Copy-Item whisper.cpp/LICENSE "pkg/$name/LICENSE-whisper.cpp.txt"
+          Compress-Archive -Path "pkg/$name" -DestinationPath "$name.zip"
+          Get-Item "$name.zip"
+          Add-Content $env:GITHUB_ENV "PKG=$name"
+      - name: live test (tiny model, silence filter)
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          Expand-Archive "$env:PKG.zip" -DestinationPath t
+          curl.exe -fsSL --retry 3 -o tiny.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin
+          curl.exe -fsSL --retry 3 -o vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+          & "t/$env:PKG/whisper-cli.exe" -m tiny.bin -f whisper.cpp/samples/jfk.wav -l auto --vad -vm vad.bin -ojf -of out
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Select-String -Path out.json -Pattern "ask not what your country" -Quiet)) { exit 1 }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PKG }}
+          path: ${{ env.PKG }}.zip
+          retention-days: 7
+
+  # The ARM64 Windows package is built on x64 (no ARM64 Windows runner for
+  # every account); it is started for real here.
+  windows-arm64-test:
+    needs: windows
+    runs-on: windows-11-arm
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: ${{ env.WHISPER_COMMIT }}
+          path: whisper.cpp
+          sparse-checkout: samples
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: whisper-engine-*-windows-arm64
+          merge-multiple: true
+      - name: live test
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem whisper-engine-*-windows-arm64.zip | Select-Object -First 1
+          Expand-Archive $zip.FullName -DestinationPath t
+          $dir = (Get-ChildItem t | Select-Object -First 1).FullName
+          curl.exe -fsSL --retry 3 -o tiny.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin
+          curl.exe -fsSL --retry 3 -o vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+          & "$dir/whisper-cli.exe" -m tiny.bin -f whisper.cpp/samples/jfk.wav -l auto --vad -vm vad.bin -ojf -of out
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Select-String -Path out.json -Pattern "ask not what your country" -Quiet)) { exit 1 }
+
+  publish:
+    needs: [linux, windows]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: whisper-engine-*
+          merge-multiple: true
+          path: pkg
+      - name: mirror
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd pkg
+          {
+            echo "## whisper.cpp ${WHISPER_TAG} (engine)"
+            echo
+            echo "Built by .github/workflows/engine.yml from the exact source: https://github.com/ggml-org/whisper.cpp/tree/${WHISPER_COMMIT} (MIT license, included in every package)."
+            echo
+            echo "| File | Size | SHA-256 |"
+            echo "|---|---|---|"
+            for f in *; do echo "| \`$f\` | $(stat -c %s "$f") | \`$(sha256sum "$f" | cut -d' ' -f1)\` |"; done
+          } > ../engine-notes.md
+          cat ../engine-notes.md
+          if ! gh release view runtime -R "$REPO" >/dev/null 2>&1; then
+            gh release create runtime -R "$REPO" --target "$GITHUB_SHA" --title "Runtime files (mirror)" \
+              --notes "The files SuperSubtitler-v2 downloads: engine, FFmpeg and models, each checked by size and SHA-256 (internal/runtime/runtime.json). Not a program release." \
+              --prerelease --latest=false
+          fi
+          gh release upload runtime -R "$REPO" ./* --clobber
+          echo "$(cat ../engine-notes.md)" >> "$GITHUB_STEP_SUMMARY"

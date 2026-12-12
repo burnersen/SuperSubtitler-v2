@@ -1,0 +1,36 @@
+# --- Secrets: never commit (dev-starterkit 08-security.md) ---
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.p12
+secrets/
+
+# --- Build output: belongs to a release, not to the repository ---
+/dist/
+*.exe
+/SuperSubtitler-v2
+/supersubtitler-v2
+# go-winres output, made by the release workflow from winres/winres.json
+*.syso
+*.test
+
+# --- Files the program writes when started from here ---
+*.log
+*.log.[0-9]
+SuperSubtitler-v2.ini
+SuperSubtitler-v2.ini.bak
+portable.txt
+logs/
+
+# --- Private notes and safety copies: never public ---
+_notes/
+_backup*/
+
+# --- Editors and operating systems ---
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
