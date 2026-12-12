@@ -88,4 +88,3 @@ func TestFileErrorExplains(t *testing.T) {
 		t.Fatal("no hint")
 	}
 }
-
