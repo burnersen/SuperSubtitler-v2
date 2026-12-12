@@ -13,11 +13,37 @@
 [![License: GPLv3](https://img.shields.io/badge/License-GPLv3-blue)](#license)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/burnersen)
 
-**[⬇️ Download the latest release](https://github.com/burnersen/SuperSubtitler-v2/releases/latest)** · **[☕ Buy me a coffee](https://ko-fi.com/burnersen)**
+**[⚡ Install in one line](#-install-one-line-nothing-else)** · **[⬇️ Download the latest release](https://github.com/burnersen/SuperSubtitler-v2/releases/latest)** · **[☕ Buy me a coffee](https://ko-fi.com/burnersen)**
 
 *Free for everyone, at home or at work. Open source under the [GPLv3](#license).*
 
 </div>
+
+## ⚡ Install: one line, nothing else
+
+Copy the line for your system into a terminal and press Enter. It downloads the newest version from GitHub and puts **SuperSubtitler-v2 into your start menu**, for your user, no admin needed. Then start it from the start menu: your browser opens its page.
+
+**🐧 Linux** (x86_64 and ARM64, also a server used through remote desktop):
+```
+F=linux-$( [ "$(uname -m)" = aarch64 ] && echo aarch64 || echo x86_64 ); curl -fL -o /tmp/supersubtitler-v2 "https://github.com/burnersen/SuperSubtitler-v2/releases/latest/download/supersubtitler-v2-$F" && chmod +x /tmp/supersubtitler-v2 && /tmp/supersubtitler-v2 install
+```
+
+**🪟 Windows** (PowerShell, x64 and ARM64):
+```
+$f = "$env:TEMP\SuperSubtitler-v2.exe"; $a = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { '-arm64' } else { '' }; Invoke-WebRequest "https://github.com/burnersen/SuperSubtitler-v2/releases/latest/download/SuperSubtitler-v2$a.exe" -OutFile $f; & $f install
+```
+
+- **Update:** run the same line again. Your settings stay.
+- **Remove:** `supersubtitler-v2 uninstall` (Windows: `& "$env:LOCALAPPDATA\Programs\SuperSubtitler-v2\SuperSubtitler-v2.exe" uninstall`).
+- **Without a terminal:** download the file for your computer from the [latest release](https://github.com/burnersen/SuperSubtitler-v2/releases/latest) and start it (Windows: double click). It works right there, installing is optional.
+
+The first start downloads the speech engine, FFmpeg and a speech model once (about 750 MB), from the tested copies in this repository. After that it works without the internet.
+
+## 🎬 Use it
+
+1. Start SuperSubtitler-v2. Its page opens in your browser.
+2. Click **Add videos**, pick videos or whole folders, **Start**.
+3. Done. You get `film.en.srt` (one per language spoken) and `film.subbed.mkv` with the subtitles inside, next to the video.
 
 > 💜 **Using SuperSubtitler-v2 and happy with it?** A ⭐ on GitHub is the easiest way to let me know,
 > and it does more than you'd think: stars are how small projects like this one qualify for
@@ -26,28 +52,6 @@
 > Thanks for being here!
 
 ---
-
-## ⚡ 30 seconds, no manual
-
-1. Download the file for your computer from the [latest release](https://github.com/burnersen/SuperSubtitler-v2/releases/latest): `SuperSubtitler-v2.exe` for Windows, `supersubtitler-v2-linux-x86_64` for Linux. One file, nothing to install.
-2. Start it. Your browser opens its page. Click **Add videos**, pick videos or whole folders, **Start**.
-3. Done. You get `film.en.srt` (one per language spoken) and `film.subbed.mkv` with the subtitles inside, next to the video.
-
-**Or in one line**, straight from GitHub into the start menu (for your user, no admin):
-
-Linux (x86_64 and ARM64):
-```
-F=linux-$( [ "$(uname -m)" = aarch64 ] && echo aarch64 || echo x86_64 ); curl -fL -o /tmp/supersubtitler-v2 "https://github.com/burnersen/SuperSubtitler-v2/releases/latest/download/supersubtitler-v2-$F" && chmod +x /tmp/supersubtitler-v2 && /tmp/supersubtitler-v2 install
-```
-
-Windows (PowerShell):
-```
-$f = "$env:TEMP\SuperSubtitler-v2.exe"; $a = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { '-arm64' } else { '' }; Invoke-WebRequest "https://github.com/burnersen/SuperSubtitler-v2/releases/latest/download/SuperSubtitler-v2$a.exe" -OutFile $f; & $f install
-```
-
-The same line updates to the newest version. `supersubtitler-v2 uninstall` takes it out again.
-
-The first start downloads the speech engine, FFmpeg and a speech model once (about 750 MB), from the tested copies in this repository. After that it works without the internet.
 
 ## ✨ What it does
 
