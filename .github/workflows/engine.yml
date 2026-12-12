@@ -34,6 +34,8 @@ on:
     paths:
       - '.github/workflows/engine.yml'
       - 'engine/**'
+      - 'testdata/quality/**'
+      - '.github/scripts/quality.py'
 
 permissions:
   contents: write
@@ -265,8 +267,35 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Select-String -Path out.json -Pattern "ask not what your country" -Quiet)) { exit 1 }
 
+  # What SuperSubtitler-v2 reached must not get worse: word times against
+  # SuperSubtitler 1, no lost sentence, a sentence over music, another
+  # language inside the track (testdata/quality, .github/scripts/quality.py).
+  # With the real model the program uses by default; a failure stops the
+  # publishing.
+  quality:
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: whisper-engine-*-linux-amd64
+          merge-multiple: true
+      - name: tools and models
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q >/dev/null && sudo apt-get install -y -q ffmpeg >/dev/null
+          mkdir t && tar -xzf whisper-engine-*-linux-amd64.tar.gz -C t
+          base=https://github.com/${{ github.repository }}/releases/download/runtime
+          curl -fsSL --retry 3 -o model.bin "$base/ggml-large-v3-turbo-q8_0.bin"
+          curl -fsSL --retry 3 -o vad.bin "$base/ggml-silero-v6.2.0.bin"
+          echo "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1  model.bin" | sha256sum -c
+      - name: quality
+        run: python3 .github/scripts/quality.py t/*/ssv2-engine model.bin vad.bin testdata/quality
+
   publish:
-    needs: [linux, windows]
+    needs: [linux, windows, quality]
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     runs-on: ubuntu-latest
     steps:

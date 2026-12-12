@@ -357,6 +357,11 @@ const char * other_language(whisper_context * ctx, int main_id, int threads) {
     return whisper_lang_str(best);
 }
 
+// clamp64 is std::clamp, which whisper.cpp's examples (C++11) do not have.
+int64_t clamp64(int64_t v, int64_t lo, int64_t hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
 // Seg is one written down segment as JSON, with its times in ms.
 struct Seg {
     int64_t t0, t1;
@@ -403,8 +408,8 @@ std::vector<bool> in_other(whisper_context * ctx, const std::vector<float> & buf
     std::vector<int> v(segs.size(), -1);
     std::vector<float> probs(whisper_lang_max_id() + 1);
     for (size_t i = 0; i < segs.size(); i++) {
-        const int b0 = (int) std::clamp<int64_t>((segs[i].t0 - offset) * kRate / 1000, 0, (int64_t) buf.size());
-        const int b1 = (int) std::clamp<int64_t>((segs[i].t1 - offset) * kRate / 1000, 0, (int64_t) buf.size());
+        const int b0 = (int) clamp64((segs[i].t0 - offset) * kRate / 1000, 0, (int64_t) buf.size());
+        const int b1 = (int) clamp64((segs[i].t1 - offset) * kRate / 1000, 0, (int64_t) buf.size());
         if (b1 - b0 < kRate) continue;
         if (whisper_pcm_to_mel(ctx, buf.data() + b0, b1 - b0, threads) != 0) continue;
         if (whisper_lang_auto_detect(ctx, 0, threads, probs.data()) < 0) continue;
@@ -494,8 +499,8 @@ int transcribe(const Args & a) {
             size_t j = i;
             while (j < heard.size() && is_other[j]) j++;
             const int64_t t0 = heard[i].t0 - 200, t1 = heard[j - 1].t1 + 200; // ms, a little around it
-            const int b0 = (int) std::clamp<int64_t>((t0 - offset) * kRate / 1000, kLeadIn, (int64_t) buf.size());
-            const int b1 = (int) std::clamp<int64_t>((t1 - offset) * kRate / 1000, b0, (int64_t) buf.size());
+            const int b0 = (int) clamp64((t0 - offset) * kRate / 1000, kLeadIn, (int64_t) buf.size());
+            const int b1 = (int) clamp64((t1 - offset) * kRate / 1000, b0, (int64_t) buf.size());
             std::fprintf(stderr, "ssv2-engine: %s from %.1f s to %.1f s, written down in it\n", other, t0 / 1000.0, t1 / 1000.0);
             std::vector<float> part(kLeadIn, 0.0f);
             part.insert(part.end(), buf.begin() + b0, buf.begin() + b1);
