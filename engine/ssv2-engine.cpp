@@ -209,9 +209,15 @@ int transcribe(const Args & a) {
             first = false;
             out += "{\"t0\":" + std::to_string(whisper_full_get_token_t0(ctx, i, j) * 10) +
                    ",\"t1\":" + std::to_string(whisper_full_get_token_t1(ctx, i, j) * 10) +
-                   ",\"p\":" + std::to_string(whisper_full_get_token_p(ctx, i, j)) + ",\"text\":";
-            json_str(out, whisper_full_get_token_text(ctx, i, j));
-            out += '}';
+                   ",\"p\":" + std::to_string(whisper_full_get_token_p(ctx, i, j)) + ",\"hex\":\"";
+            // As hex: a token may end in the middle of a UTF-8 character
+            // (Chinese, Japanese), which no JSON string can carry.
+            for (const unsigned char * c = (const unsigned char *) whisper_full_get_token_text(ctx, i, j); *c; c++) {
+                char h[3];
+                std::snprintf(h, sizeof h, "%02x", *c);
+                out += h;
+            }
+            out += "\"}";
         }
         out += "]}";
     }
