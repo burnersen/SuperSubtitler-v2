@@ -715,6 +715,11 @@ func (s *webServer) startSetup(w http.ResponseWriter, r *http.Request) {
 					return err
 				}
 			}
+			if cfg.TranslateTo != "" { // the page asks for it too ("Load now")
+				if _, _, err := rt.Translator(ctx); err != nil {
+					return err
+				}
+			}
 			return nil
 		}()
 		s.mu.Lock()

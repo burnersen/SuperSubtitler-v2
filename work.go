@@ -280,6 +280,12 @@ func setupRuntime(ctx context.Context, cfg config, paths appPaths, out *output, 
 		}
 		out.OK("Speech model " + k)
 	}
+	if cfg.TranslateTo != "" {
+		if _, _, err := rt.Translator(ctx); err != nil {
+			return err
+		}
+		out.OK("Translator")
+	}
 	logger.Info("setup done")
 	out.OK("Everything is there. The program now works without the internet.")
 	return nil
