@@ -17,6 +17,7 @@ package main
 // start menu. Adapted from CryptBridge-v2 (install.go).
 
 import (
+	_ "embed"
 	"errors"
 	"io"
 	"io/fs"
@@ -35,10 +36,17 @@ const installMark = "X-SuperSubtitler-v2-Installed=true"
 
 // installPlaces are the files of an installation.
 type installPlaces struct {
-	Bin   string // the program
-	Entry string // the entry of the start menu (.desktop or .lnk)
-	Icon  string // its picture (Linux; Windows takes it from the program)
+	Bin     string // the program
+	Entry   string // the entry of the start menu (.desktop or .lnk)
+	Icon    string // its picture (Linux; Windows takes it from the program): PNG, which every desktop shows
+	SVG     string // the same as SVG, for desktops that prefer it
+	Desktop string // the shortcut on the desktop (Linux), "" when there is no desktop folder
 }
+
+// iconPNG is the program's picture, 256 x 256 (also the Windows icon).
+//
+//go:embed winres/icon.png
+var iconPNG []byte
 
 func installPlacesFor() (installPlaces, error) {
 	home, err := os.UserHomeDir()
@@ -61,10 +69,31 @@ func installPlacesFor() (installPlaces, error) {
 		data = d
 	}
 	return installPlaces{
-		Bin:   filepath.Join(home, ".local", "bin", appID),
-		Entry: filepath.Join(data, "applications", appID+".desktop"),
-		Icon:  filepath.Join(data, "icons", "hicolor", "scalable", "apps", appID+".svg"),
+		Bin:     filepath.Join(home, ".local", "bin", appID),
+		Entry:   filepath.Join(data, "applications", appID+".desktop"),
+		Icon:    filepath.Join(data, "icons", "hicolor", "256x256", "apps", appID+".png"),
+		SVG:     filepath.Join(data, "icons", "hicolor", "scalable", "apps", appID+".svg"),
+		Desktop: desktopShortcut(home),
 	}, nil
+}
+
+// desktopShortcut is where the shortcut on the desktop goes: the desktop
+// folder of xdg-user-dirs (Schreibtisch on a German desktop), or ~/Desktop.
+// "" when neither exists (a server without a desktop).
+func desktopShortcut(home string) string {
+	dir := ""
+	if out, err := exec.Command("xdg-user-dir", "DESKTOP").Output(); err == nil {
+		if d := strings.TrimSpace(string(out)); d != "" && d != home {
+			dir = d
+		}
+	}
+	if dir == "" {
+		dir = filepath.Join(home, "Desktop")
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return filepath.Join(dir, appID+".desktop")
 }
 
 // desktopQuote writes a path for the Exec key of a desktop file: in double
@@ -139,7 +168,7 @@ func uninstall(out *output, logger *slog.Logger, paths appPaths) error {
 		return userError(nil, "The start menu entry was not written by this program: "+p.Entry, "Remove it yourself if it is no longer wanted.")
 	}
 	removed := false
-	for _, f := range []string{p.Entry, p.Icon, p.Bin, p.Bin + ".old"} {
+	for _, f := range []string{p.Entry, p.Desktop, p.Icon, p.SVG, p.Bin, p.Bin + ".old"} {
 		if f == "" {
 			continue
 		}
@@ -212,6 +241,26 @@ func placeProgram(exe, bin string) error {
 	return nil
 }
 
+// refreshInstall brings an installed start menu entry, its icons and the
+// desktop shortcut up to date after an update (the update swaps only the
+// program). Nothing happens when the program is not installed.
+func refreshInstall(logger *slog.Logger) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	p, err := installPlacesFor()
+	if err != nil {
+		return
+	}
+	data, err := os.ReadFile(p.Entry)
+	if err != nil || !strings.Contains(string(data), installMark) || string(data) == startMenuEntry(p) {
+		return
+	}
+	if err := writeStartMenu(p); err != nil {
+		logger.Warn("updating the start menu entry failed", "err", err)
+	}
+}
+
 func writeStartMenu(p installPlaces) error {
 	if err := os.MkdirAll(filepath.Dir(p.Entry), 0o755); err != nil {
 		return err
@@ -219,18 +268,34 @@ func writeStartMenu(p installPlaces) error {
 	if runtime.GOOS == "windows" {
 		return windowsShortcut(p.Entry, p.Bin)
 	}
-	icon, err := fs.ReadFile(web.Assets(), "icon.svg")
+	svg, err := fs.ReadFile(web.Assets(), "icon.svg")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(p.Icon), 0o755); err != nil {
+	for _, f := range []struct {
+		path string
+		data []byte
+	}{{p.Icon, iconPNG}, {p.SVG, svg}} {
+		if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
+			return err
+		}
+		if err := writeFileAtomic(f.path, f.data, 0o644); err != nil {
+			return err
+		}
+	}
+	entry := []byte(startMenuEntry(p))
+	if err := writeFileAtomic(p.Entry, entry, 0o644); err != nil {
 		return err
 	}
-	if err := writeFileAtomic(p.Icon, icon, 0o644); err != nil {
-		return err
-	}
-	if err := writeFileAtomic(p.Entry, []byte(startMenuEntry(p)), 0o644); err != nil {
-		return err
+	if p.Desktop != "" {
+		// Executable and marked trusted, so the desktop starts it on a
+		// double click instead of asking or showing the text.
+		if err := writeFileAtomic(p.Desktop, entry, 0o755); err != nil {
+			return err
+		}
+		if gio, err := exec.LookPath("gio"); err == nil {
+			_ = exec.Command(gio, "set", p.Desktop, "metadata::trusted", "true").Run() // ignore: only some desktops know it
+		}
 	}
 	// The menus of most desktops see a new entry by themselves; this only
 	// helps the ones that keep a cache.

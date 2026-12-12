@@ -86,7 +86,7 @@ var afterUpdate int
 var noWait bool
 
 type options struct {
-	command     string // "", serve, setup, install, uninstall
+	command     string // "", serve, setup, install, uninstall, link
 	showVersion bool
 	debug       bool
 	files       []string
@@ -165,6 +165,11 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		err = setupRuntime(ctx, cfg, paths, out, logger)
 	case "serve":
 		err = serve(ctx, cfg, paths, out, logger, !opts.noBrowser && cfg.OpenBrowser)
+		if err == nil {
+			noWait = true // ended on the page (Quit): its window closes too
+		}
+	case "link":
+		err = showLink(out, paths)
 	default:
 		err = work(ctx, cfg, paths, opts, out, logger)
 	}
@@ -190,7 +195,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	opts := options{channel: -1}
 	if len(args) > 0 {
 		switch args[0] {
-		case "serve", "setup", "install", "uninstall":
+		case "serve", "setup", "install", "uninstall", "link":
 			opts.command, args = args[0], args[1:]
 		}
 	}
@@ -213,8 +218,8 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	fs.BoolVar(&opts.noBrowser, "nobrowser", false, "serve: do not open the browser")
 	auto := fs.Bool("auto", true, "never ask (always on; kept for SuperSubtitler's scripts)")
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "%s %s\n\nUsage:\n  %s [flags] FILE|FOLDER...   subtitles for these files\n  %s [serve]                   the web page (127.0.0.1)\n  %s setup                     download engine, FFmpeg and models now\n  %s install | uninstall       start menu entry\n\nFlags:\n",
-			appName, version, appID, appID, appID, appID)
+		fmt.Fprintf(stderr, "%s %s\n\nUsage:\n  %s [flags] FILE|FOLDER...   subtitles for these files\n  %s [serve]                   the web page (127.0.0.1)\n  %s setup                     download engine, FFmpeg and models now\n  %s install | uninstall       start menu entry\n  %s link                      the address of the running page, for another browser\n\nFlags:\n",
+			appName, version, appID, appID, appID, appID, appID)
 		fs.PrintDefaults()
 		fmt.Fprint(stderr, "\nExit codes:\n  0 everything done\n  1 something failed (the message says what to do)\n  2 wrong call\n  3 stopped by the user\n")
 	}

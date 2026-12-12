@@ -107,8 +107,9 @@ func Words(r *engine.Result) []wordTS {
 					// The aligned moment comes about 150 ms after the word
 					// starts (measured against faster-whisper on a film:
 					// mean error 80 ms this way, 150 ms with the token times).
-					t0 = max(t.TD-dtwLeadMs, 0)
+					t0 = t.TD - dtwLeadMs
 				}
+				t0 = max(t0, 0) // the engine's lead-in can give a time just before 0
 			}
 			cur = append(cur, t.Bytes...)
 			t1 = max(t.T1, t0+minWordMs)

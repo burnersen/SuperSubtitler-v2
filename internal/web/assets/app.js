@@ -152,6 +152,27 @@ const App = (() => {
     timer = setTimeout(refresh, next);
   }
 
+  // showLink gives the address with the key, for another browser on this
+  // computer (the page works only where it was opened with the key).
+  async function showLink() {
+    let r;
+    try { r = await get("/api/link"); } catch (err) { toast(T(err.msg), true); return; }
+    const field = h("input", { type: "text", readonly: true, value: r.url, spellcheck: "false" });
+    const copy = h("button", { type: "button", class: "primary", text: T("Copy") });
+    copy.addEventListener("click", async () => {
+      field.select();
+      try { await navigator.clipboard.writeText(r.url); } catch (e) { document.execCommand("copy"); }
+      toast(T("Copied. Paste it into the other browser."));
+    });
+    UI.openDialog([
+      h("h2", { text: T("Open in another browser") }),
+      h("p", { text: T("Paste this address into any browser on this computer. Keep it to yourself: whoever has it can use the program.") }),
+      field,
+      h("div", { class: "dialog-buttons" }, h("button", { type: "button", class: "ghost", text: T("Close"), onclick: UI.closeDialog }), copy),
+    ]);
+    field.select();
+  }
+
   async function start() {
     I18N.apply();
     try { info = await get("/api/info"); } catch (err) { toast(T(err.msg), true); return; }
@@ -165,6 +186,7 @@ const App = (() => {
     el("btn-clear").addEventListener("click", () => post("/api/jobs/clear").then(refresh));
     el("btn-setup-stop").addEventListener("click", () => (setupStopping = true) && post("/api/setup/cancel").then(refresh).catch((err) => toast(T(err.msg), true)));
     el("btn-update").addEventListener("click", () => Update.open(info));
+    el("btn-link").addEventListener("click", showLink);
     Update.check();
     el("btn-setup").addEventListener("click", () => post("/api/setup").then(refresh).catch((err) => toast(T(err.msg), true)));
     el("btn-quit").addEventListener("click", async () => {

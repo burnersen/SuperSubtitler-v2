@@ -28,16 +28,17 @@ import (
 
 // Settings of one run.
 type Settings struct {
-	Model        string // runtime model key or own file
-	Language     string // forced source language; "" detect
-	Translate    bool   // subtitles in English (Whisper's own translation)
-	Tracks       []int  // audio ordinals; nil: the best of every language
-	Channel      int    // a single physical channel; -1 the usual mix
-	MP4          bool   // MP4 instead of MKV
-	SRTOnly      bool   // no video file
-	OutDir       string // "" next to the source
-	Force        bool   // do it again even when the results are there
-	Silence      bool   // the silence filter
+	Model        string     // runtime model key or own file
+	Language     string     // forced source language; "" detect
+	Translate    bool       // subtitles in English (Whisper's own translation)
+	Tracks       []int      // audio ordinals; nil: the best of every language
+	Channel      int        // a single physical channel; -1 the usual mix
+	MP4          bool       // MP4 instead of MKV
+	SRTOnly      bool       // no video file
+	Keep         media.Keep // which subtitle tracks the video gets
+	OutDir       string     // "" next to the source
+	Force        bool       // do it again even when the results are there
+	Silence      bool       // the silence filter
 	VADThreshold float64
 	VADPadMS     int
 	Beam         int
@@ -460,7 +461,7 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 		subs = append(subs, media.Subtitle{Path: srt, Lang: outLang, Title: title + " (SuperSubtitler-v2)", Default: n == 0})
 	}
 
-	if info.HasVideo() && !s.SRTOnly && len(subs) > 0 {
+	if info.HasVideo() && !s.SRTOnly && len(s.Keep.Subs(subs)) > 0 {
 		emit(Event{Stage: StageWrite, Text: "Writing the video with the subtitles"})
 		mp4 := s.MP4
 		if mp4 {
@@ -474,7 +475,7 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 			ext = ".subbed.mp4"
 		}
 		video := base + ext
-		if err := media.Mux(ctx, tools, info, subs, mp4, video); err != nil {
+		if err := media.Mux(ctx, tools, info, subs, s.Keep, mp4, video); err != nil {
 			return res, err
 		}
 		res.Video = video

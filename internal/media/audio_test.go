@@ -48,3 +48,27 @@ func TestBetterPrefersTheCentreAndLossless(t *testing.T) {
 		t.Fatal("order should be TrueHD 7.1, AC3 5.1, AAC stereo")
 	}
 }
+
+func TestMuxKeepsOnlyTheWantedSubtitles(t *testing.T) {
+	src := &Info{Path: "in.mkv", Streams: []Stream{
+		{Index: 0, CodecType: "video"}, {Index: 1, CodecType: "audio"}, {Index: 2, CodecType: "audio"},
+		{Index: 3, CodecType: "subtitle", Tags: map[string]string{"language": "ger"}},
+		{Index: 4, CodecType: "subtitle", Tags: map[string]string{"language": "fre"}},
+	}}
+	subs := []Subtitle{{Path: "a.en.srt", Lang: "en"}, {Path: "a.es.srt", Lang: "es"}}
+	join := func(k Keep) string { return strings.Join(MuxArgs(src, subs, k, false, "out.mkv"), " ") }
+
+	all := join(Keep{})
+	if strings.Contains(all, "-map -0:") || !strings.Contains(all, "-i a.es.srt") {
+		t.Fatalf("all: %s", all)
+	}
+	onlyNew := join(ParseKeep("new"))
+	if !strings.Contains(onlyNew, "-map -0:3") || !strings.Contains(onlyNew, "-map -0:4") || strings.Contains(onlyNew, "-map -0:1") {
+		t.Fatalf("new: %s", onlyNew)
+	}
+	langs := join(ParseKeep("de,en"))
+	if strings.Contains(langs, "-map -0:3") || !strings.Contains(langs, "-map -0:4") || strings.Contains(langs, "a.es.srt") ||
+		!strings.Contains(langs, "-metadata:s:s:1 language=eng") {
+		t.Fatalf("de,en: %s", langs)
+	}
+}

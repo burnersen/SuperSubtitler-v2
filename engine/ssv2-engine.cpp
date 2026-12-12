@@ -189,17 +189,18 @@ void on_progress(whisper_context *, whisper_state *, int progress, void * user) 
 }
 
 constexpr int kRate = 16000;
+constexpr int kLeadIn = kRate / 5; // 200 ms of silence before every window
 
-// speech finds the speech in the audio with the silence filter, in samples.
-std::vector<std::pair<int, int>> speech(const Args & a, const std::vector<float> & pcm) {
-    whisper_vad_context_params vcp = whisper_vad_default_context_params();
-    vcp.n_threads = a.threads;
-    vcp.use_gpu = false; // small; the processor is quick enough and always there
-    whisper_vad_context * v = whisper_vad_init_from_file_with_params(a.vad_model.c_str(), vcp);
-    if (!v) fail("cannot load the silence filter " + a.vad_model, 4);
+// detect_speech runs the silence filter once, in samples.
+std::vector<std::pair<int, int>> detect_speech(whisper_vad_context * v, const Args & a, float threshold, const std::vector<float> & pcm) {
     whisper_vad_params vp = whisper_vad_default_params();
-    vp.threshold = a.vad_threshold;
-    vp.speech_pad_ms = a.vad_pad;
+    vp.threshold = threshold;
+    // As faster-whisper (SuperSubtitler 1): 0.4 s around speech at least,
+    // and a speech ends only after 2 s of silence, so a pause for breath
+    // never cuts a sentence or loses a soft first word.
+    vp.speech_pad_ms = std::max(a.vad_pad, 400);
+    vp.min_silence_duration_ms = 2000;
+    vp.min_speech_duration_ms = 0;
     whisper_vad_segments * segs = whisper_vad_segments_from_samples(v, vp, pcm.data(), (int) pcm.size());
     if (!segs) fail("the silence filter failed", 6);
     std::vector<std::pair<int, int>> out;
@@ -212,14 +213,46 @@ std::vector<std::pair<int, int>> speech(const Args & a, const std::vector<float>
         if (s1 > s0) out.push_back({s0, s1});
     }
     whisper_vad_free_segments(segs);
-    whisper_vad_free(v);
     return out;
 }
 
+// speech finds the speech in the audio. When the filter hears almost none
+// (loud music or noise under the voices), it listens again less strictly,
+// and if that finds little too, all of the audio counts as speech: better
+// a slower run than a film without subtitles.
+std::vector<std::pair<int, int>> speech(const Args & a, const std::vector<float> & pcm) {
+    whisper_vad_context_params vcp = whisper_vad_default_context_params();
+    vcp.n_threads = a.threads;
+    vcp.use_gpu = false; // small; the processor is quick enough and always there
+    whisper_vad_context * v = whisper_vad_init_from_file_with_params(a.vad_model.c_str(), vcp);
+    if (!v) fail("cannot load the silence filter " + a.vad_model, 4);
+    auto share = [&](const std::vector<std::pair<int, int>> & sp) {
+        double n = 0;
+        for (const auto & p : sp) n += p.second - p.first;
+        return pcm.empty() ? 1.0 : n / pcm.size();
+    };
+    const double enough = 0.10; // a film where under a tenth is speech is rare
+    const bool long_audio = pcm.size() >= (size_t) 30 * kRate; // a short clip may well be mostly silence
+    std::vector<std::pair<int, int>> sp = detect_speech(v, a, a.vad_threshold, pcm);
+    if (long_audio && share(sp) < enough && a.vad_threshold > 0.2f) {
+        std::fprintf(stderr, "ssv2-engine: little speech found (%.0f %%), listening again less strictly\n", share(sp) * 100);
+        sp = detect_speech(v, a, 0.2f, pcm);
+    }
+    whisper_vad_free(v);
+    if (long_audio && share(sp) < enough) {
+        std::fprintf(stderr, "ssv2-engine: still little speech found (%.0f %%), hearing all of the audio\n", share(sp) * 100);
+        sp.assign(1, {0, (int) pcm.size()});
+    }
+    return sp;
+}
+
 // windows groups the speech into pieces of the original audio of at most
-// 30 seconds (what the model hears at once); a longer speech is cut.
-std::vector<std::pair<int, int>> windows(const std::vector<std::pair<int, int>> & sp) {
-    const int max_len = 30 * kRate;
+// 30 seconds (what the model hears at once); a longer speech is cut. Each
+// piece starts a little earlier than the filter heard speech (1 s, and at
+// the very start of the audio when the first speech is in its first 30 s):
+// a soft first word under music or noise is easily missed by the filter.
+std::vector<std::pair<int, int>> windows(const std::vector<std::pair<int, int>> & sp, int n_samples) {
+    const int max_len = 30 * kRate - kLeadIn, lead = kRate, tail = kRate / 2; // with the lead-in one pass of the model
     std::vector<std::pair<int, int>> out;
     for (const auto & piece : sp) {
         const int s0 = piece.first, s1 = piece.second;
@@ -231,6 +264,14 @@ std::vector<std::pair<int, int>> windows(const std::vector<std::pair<int, int>> 
                 out.push_back({s, e});
             }
         }
+    }
+    for (size_t i = 0; i < out.size(); i++) {
+        const int floor = i == 0 ? 0 : out[i - 1].second;
+        int start = std::max(floor, out[i].first - lead);
+        if (i == 0 && out[i].second <= max_len) start = 0;
+        out[i].first = std::max(start, out[i].second - max_len);
+        const int ceil = i + 1 < out.size() ? out[i + 1].first : n_samples;
+        out[i].second = std::min({ceil, out[i].second + tail, out[i].first + max_len});
     }
     return out;
 }
@@ -303,7 +344,7 @@ int transcribe(const Args & a) {
         win.push_back({0, (int) pcm.size()});
     } else {
         sp = speech(a, pcm);
-        win = windows(sp);
+        win = windows(sp, (int) pcm.size());
     }
     double total = 0;
     for (const auto & w : win) total += w.second - w.first;
@@ -316,10 +357,14 @@ int transcribe(const Args & a) {
         if (e - s < kRate / 10) continue; // under 0.1 s: nothing to hear
         p.language = language.c_str();
         pr.part = (e - s) / total;
-        if (whisper_full(ctx, p, pcm.data() + s, e - s) != 0) fail("the transcription failed", 6);
+        // A short silence before the window ("Anlauf", as SuperSubtitler 1):
+        // the model easily drops a word that starts at its very first sample.
+        std::vector<float> buf(kLeadIn, 0.0f);
+        buf.insert(buf.end(), pcm.begin() + s, pcm.begin() + e);
+        if (whisper_full(ctx, p, buf.data(), (int) buf.size()) != 0) fail("the transcription failed", 6);
         if (!found) found = whisper_lang_str(whisper_full_lang_id(ctx));
         if (language == "auto" && found) language = found; // one language for the whole track
-        segments(ctx, (int64_t) s * 1000 / kRate, !a.dtw.empty(), first_seg, segs);
+        segments(ctx, ((int64_t) s - kLeadIn) * 1000 / kRate, !a.dtw.empty(), first_seg, segs);
         pr.done += pr.part;
     }
 

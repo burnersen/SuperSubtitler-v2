@@ -48,6 +48,7 @@ type webServer struct {
 	dl        downloadState
 	setup     setupState
 	setupStop context.CancelFunc
+	port      int           // where the page listens, for the link
 	look      analysisState // the tracks being listened to for the choice
 }
 
@@ -98,6 +99,7 @@ func serve(ctx context.Context, cfg config, paths appPaths, out *output, logger 
 		}
 	}
 	_ = os.RemoveAll(paths.WorkDir()) // ignore: leftovers of an earlier run; recreated per job
+	refreshInstall(logger)
 
 	guard, err := newWebGuardKey("ssv2", cfg.Port, handedKey)
 	if err != nil {
@@ -114,7 +116,7 @@ func serve(ctx context.Context, cfg config, paths appPaths, out *output, logger 
 
 	ctx, quit := context.WithCancel(ctx)
 	defer quit()
-	s := &webServer{paths: paths, logger: logger, quit: quit, cfg: cfg, key: guard.key}
+	s := &webServer{paths: paths, logger: logger, quit: quit, cfg: cfg, key: guard.key, port: cfg.Port}
 	s.cleaner = loadCleaner(paths, out, logger)
 	if s.rt, err = newRuntime(cfg, paths, s.progress); err != nil {
 		return err
@@ -162,6 +164,17 @@ func serve(ctx context.Context, cfg config, paths appPaths, out *output, logger 
 	defer cancel()
 	_ = srv.Shutdown(shutdown) // ignore: the program ends anyway
 	logger.Info("web page stopped")
+	return nil
+}
+
+// showLink prints the address of the running page with its key, for
+// another browser or another user account on this computer.
+func showLink(out *output, paths appPaths) error {
+	url, ok := runningPage(paths)
+	if !ok {
+		return userError(nil, "SuperSubtitler-v2 is not running", "Start it (start menu, or supersubtitler-v2 serve); it shows the link then.")
+	}
+	out.OK("Open this address in any browser on this computer: " + url)
 	return nil
 }
 
@@ -313,6 +326,11 @@ func (s *webServer) routes() http.Handler {
 		s.mu.Unlock()
 		writeJSON(w, map[string]bool{"ok": true})
 	}))
+	mux.HandleFunc("GET /api/link", func(w http.ResponseWriter, r *http.Request) {
+		// The page has the key in its cookie already; this gives it as a
+		// link to paste into another browser.
+		writeJSON(w, map[string]string{"url": fmt.Sprintf("http://127.0.0.1:%d/?t=%s", s.port, s.key)})
+	})
 	mux.HandleFunc("GET /api/update", s.updateCheck)
 	mux.HandleFunc("GET /api/update/state", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"version": version, "state": s.upd.get()})

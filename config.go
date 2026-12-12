@@ -5,6 +5,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/burnersen/SuperSubtitler-v2/internal/lang"
 )
 
 // config holds the settings the user may change in the INI file (or on the
@@ -23,6 +26,7 @@ type config struct {
 	Threads         int
 	Container       string // mkv, mp4
 	SRTOnly         bool
+	KeepSubtitles   string // all, new, or language codes "de,en"
 	OutputFolder    string
 	WatchFolder     string
 	SilenceFilter   bool
@@ -104,6 +108,9 @@ var settings = []setting{
 	{key: "srtOnly", label: "Only subtitle files", def: "false", group: "output",
 		comment: "true: only the .srt files, no video with the subtitles inside.",
 		apply:   func(c *config, v string) (err error) { c.SRTOnly, err = parseBool(v); return err }},
+	{key: "keepSubtitles", label: "Subtitles in the new video", def: "all", group: "output",
+		comment: "Which subtitle tracks the new video gets: all (those of the original and the new ones), new (only the new ones), or languages like de,en (old and new ones of these languages only). Audio tracks always stay as they are.",
+		apply:   func(c *config, v string) (err error) { c.KeepSubtitles, err = parseKeepSubtitles(v); return err }},
 	{key: "outputFolder", label: "Folder for the results", def: "", group: "output",
 		comment: "Folder for the results. Empty: next to the video.",
 		apply:   func(c *config, v string) error { c.OutputFolder = v; return nil }},
@@ -367,6 +374,29 @@ func isIniComment(line string) bool {
 	return strings.HasPrefix(l, "#") || strings.HasPrefix(l, ";")
 }
 
+// parseKeepSubtitles checks keepSubtitles: all, new, or a list of
+// languages, written back as engine codes ("Deutsch, eng" -> "de,en").
+func parseKeepSubtitles(v string) (string, error) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" || v == "all" || v == "new" {
+		return cmp.Or(v, "all"), nil
+	}
+	var codes []string
+	for _, part := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == ';' }) {
+		code := lang.Code(part)
+		if code == "" {
+			return "", fmt.Errorf("%q is no language (write all, new, or codes like de,en)", part)
+		}
+		if !slices.Contains(codes, code) {
+			codes = append(codes, code)
+		}
+	}
+	if len(codes) == 0 {
+		return "all", nil
+	}
+	return strings.Join(codes, ","), nil
+}
+
 func parseBool(v string) (bool, error) {
 	switch strings.ToLower(v) {
 	case "true", "yes", "on", "1":
@@ -464,6 +494,8 @@ func settingValue(c config, key string) string {
 		return c.Container
 	case "srtOnly":
 		return strconv.FormatBool(c.SRTOnly)
+	case "keepSubtitles":
+		return c.KeepSubtitles
 	case "outputFolder":
 		return c.OutputFolder
 	case "watchFolder":

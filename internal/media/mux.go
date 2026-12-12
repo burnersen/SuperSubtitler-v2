@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +46,47 @@ var (
 		"vc1":               "VC-1 video",
 	}
 )
+
+// Keep says which subtitle tracks the new video gets. The zero value keeps
+// all of them. Audio and video tracks are never touched.
+type Keep struct {
+	OnlyNew bool     // drop every subtitle track of the original
+	Langs   []string // engine codes: only subtitles of these languages, old and new; nil for all
+}
+
+// ParseKeep reads the setting keepSubtitles: "all", "new" or "de,en".
+func ParseKeep(v string) Keep {
+	switch v {
+	case "", "all":
+		return Keep{}
+	case "new":
+		return Keep{OnlyNew: true}
+	}
+	return Keep{Langs: strings.Split(v, ",")}
+}
+
+func (k Keep) lang(code string) bool {
+	return len(k.Langs) == 0 || slices.Contains(k.Langs, code)
+}
+
+// keepsOld tells whether an old subtitle track stays.
+func (k Keep) keepsOld(s Stream) bool {
+	if k.OnlyNew {
+		return false
+	}
+	return k.lang(lang.Code(s.Tags["language"]))
+}
+
+// Subs is the new subtitles that go into the video.
+func (k Keep) Subs(subs []Subtitle) []Subtitle {
+	var out []Subtitle
+	for _, s := range subs {
+		if k.lang(s.Lang) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
 
 // MP4Problem names why a stream cannot go into an MP4, "" when it can.
 func MP4Problem(s Stream) string {
@@ -95,12 +137,25 @@ func MP4Problems(streams []Stream) []string {
 // MuxArgs builds the FFmpeg call that copies every stream of the source and
 // adds the subtitles. Nothing is encoded again. The first new default
 // subtitle is the only default one; the source's subtitles lose that mark.
-func MuxArgs(src *Info, subs []Subtitle, mp4 bool, out string) []string {
+// Old subtitle tracks that keep does not want are left out.
+func MuxArgs(src *Info, subs []Subtitle, keep Keep, mp4 bool, out string) []string {
+	subs = keep.Subs(subs)
 	args := []string{"-nostdin", "-y", "-v", "error", "-i", src.Path}
 	for _, s := range subs {
 		args = append(args, "-i", s.Path)
 	}
 	args = append(args, "-map", "0")
+	old := 0
+	for _, s := range src.Streams {
+		if s.CodecType != "subtitle" {
+			continue
+		}
+		if keep.keepsOld(s) {
+			old++
+		} else {
+			args = append(args, "-map", "-0:"+strconv.Itoa(s.Index))
+		}
+	}
 	for i := range subs {
 		args = append(args, "-map", strconv.Itoa(i+1)+":0")
 	}
@@ -110,12 +165,6 @@ func MuxArgs(src *Info, subs []Subtitle, mp4 bool, out string) []string {
 	} else {
 		args = append(args, "-c:s", "copy")
 		// Text subtitles stay as they are; new SRTs need no conversion either.
-	}
-	old := 0
-	for _, s := range src.Streams {
-		if s.CodecType == "subtitle" {
-			old++
-		}
 	}
 	for i := 0; i < old; i++ {
 		args = append(args, "-disposition:s:"+strconv.Itoa(i), "0")
@@ -128,7 +177,7 @@ func MuxArgs(src *Info, subs []Subtitle, mp4 bool, out string) []string {
 			args = append(args, "-metadata:s:s:"+k, "title="+s.Title)
 		}
 		disp := "0"
-		if s.Default && !hasDefault {
+		if (s.Default || i == 0) && !hasDefault {
 			disp, hasDefault = "default", true
 		}
 		args = append(args, "-disposition:s:"+k, disp)
@@ -145,7 +194,7 @@ func MuxArgs(src *Info, subs []Subtitle, mp4 bool, out string) []string {
 // Mux writes out: the source with the new subtitles. It writes to a
 // temporary name next to it and renames only after FFmpeg succeeded and the
 // result can be read, so out is never half written.
-func Mux(ctx context.Context, t Tools, src *Info, subs []Subtitle, mp4 bool, out string) error {
+func Mux(ctx context.Context, t Tools, src *Info, subs []Subtitle, keep Keep, mp4 bool, out string) error {
 	tmp := out + ".part"
 	if mp4 {
 		tmp = strings.TrimSuffix(out, ".mp4") + ".part.mp4"
@@ -155,7 +204,7 @@ func Mux(ctx context.Context, t Tools, src *Info, subs []Subtitle, mp4 bool, out
 	defer os.Remove(tmp) // ignore: gone after the rename, else a leftover
 	var stderr strings.Builder
 	err := proc.Run(ctx, proc.Options{Stderr: &stderr, Silence: 10 * time.Minute, Stop: proc.FFmpegStop, Idle: true},
-		t.FFmpeg, MuxArgs(src, subs, mp4, tmp)...)
+		t.FFmpeg, MuxArgs(src, subs, keep, mp4, tmp)...)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -167,7 +216,12 @@ func Mux(ctx context.Context, t Tools, src *Info, subs []Subtitle, mp4 bool, out
 	if err != nil {
 		return err
 	}
-	want := len(src.Streams) + len(subs)
+	want := len(keep.Subs(subs))
+	for _, s := range src.Streams {
+		if s.CodecType != "subtitle" || keep.keepsOld(s) {
+			want++
+		}
+	}
 	if len(check.Streams) < want {
 		return userr.New(fmt.Errorf("%d streams, expected %d", len(check.Streams), want),
 			"The new video "+out+" is incomplete", "Please report it with the log file. The .srt files are finished.")

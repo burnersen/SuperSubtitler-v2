@@ -132,6 +132,7 @@ The page has every setting under **Settings**. They are kept in a settings file,
 | `threads` | `0` | Processor cores for the speech engine (0 = all of them, 1 to 256). |
 | `container` | `mkv` | The video with subtitles: mkv (keeps every track) or mp4 (plays on more TVs and phones; becomes mkv when a track does not fit, with the reason). |
 | `srtOnly` | `false` | true: only the .srt files, no video with the subtitles inside. |
+| `keepSubtitles` | `all` | Which subtitle tracks the new video gets: all (those of the original and the new ones), new (only the new ones), or languages like de,en (old and new ones of these languages only). Audio tracks always stay as they are. |
 | `outputFolder` | `` | Folder for the results. Empty: next to the video. |
 | `watchFolder` | `` | Watched folder: every video that lands there (also in folders inside it) gets subtitles by itself while the program runs. Empty: off. |
 | `silenceFilter` | `true` | Silence filter: subtitles only while someone speaks, nothing made up in music or silence (true or false). |

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/burnersen/SuperSubtitler-v2/internal/job"
+	"github.com/burnersen/SuperSubtitler-v2/internal/media"
 	"github.com/burnersen/SuperSubtitler-v2/internal/runtime"
 	"github.com/burnersen/SuperSubtitler-v2/internal/subtitle"
 )
@@ -60,7 +61,7 @@ func loadCleaner(paths appPaths, out *output, logger *slog.Logger) subtitle.Clea
 // jobSettings are the settings of one file's job.
 func jobSettings(cfg config, cleaner subtitle.Cleaner) job.Settings {
 	return job.Settings{
-		Model: cfg.Model, Channel: -1, MP4: cfg.Container == "mp4", SRTOnly: cfg.SRTOnly, OutDir: cfg.OutputFolder,
+		Model: cfg.Model, Channel: -1, MP4: cfg.Container == "mp4", SRTOnly: cfg.SRTOnly, Keep: media.ParseKeep(cfg.KeepSubtitles), OutDir: cfg.OutputFolder,
 		Silence: cfg.SilenceFilter, VADThreshold: cfg.SilenceThold, VADPadMS: cfg.SilencePadMs,
 		Beam: cfg.BeamSize, Prompt: cfg.Prompt, Cleaner: cleaner,
 		Layout: subtitle.Layout{MaxCharsPerLine: cfg.MaxCharsPerLine, MaxLines: cfg.MaxLines, MaxCPS: cfg.MaxCPS,
