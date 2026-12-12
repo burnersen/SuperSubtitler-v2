@@ -208,5 +208,7 @@ const App = (() => {
   }
 
   document.addEventListener("DOMContentLoaded", start);
-  return { refresh, translateTo: () => (last && last.translateTo) || "" };
+  // The settings the Add dialog starts from: what is set there counts, the
+  // dialog only overrides it for these videos.
+  return { refresh, translateTo: () => (last && last.translateTo) || "", keepSubtitles: () => (last && last.keepSubtitles) || "all", model: () => (last && last.model) || "" };
 })();

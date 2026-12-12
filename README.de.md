@@ -132,7 +132,7 @@ Alle Einstellungen findest du auf der Seite unter **Einstellungen**. Sie stehen 
 | `container` | `mkv` | Das Video mit Untertiteln: mkv (behält jede Spur) oder mp4 (läuft auf mehr Fernsehern und Handys; wird mkv, wenn eine Spur nicht passt, mit Begründung). |
 | `srtOnly` | `false` | An: nur die .srt-Dateien, kein Video mit den Untertiteln drin. |
 | `keepSubtitles` | `all` | Welche Untertitelspuren die neue Videodatei bekommt: all (die des Originals und die neuen), new (nur die neuen) oder Sprachen wie de,en (alte und neue nur in diesen Sprachen). Die Tonspuren bleiben immer, wie sie sind. |
-| `translateTo` |  | Zusätzlich Untertitel in diesen Sprachen, übersetzt aus dem Gesprochenen (z. B. de oder de,fr). Leer: nur die gesprochene Sprache. Eine Sprache, die in der Datei schon gesprochen wird, wird nicht übersetzt. Braucht den Übersetzer (MADLAD-400, 1,8 GB, einmal geladen); mit 4 Prozessorkernen dauert das etwa so lange wie der Film läuft, mit Grafikkarte viel schneller. |
+| `translateTo` |  | Zusätzlich Untertitel in diesen Sprachen, übersetzt aus dem Gesprochenen (z. B. de oder de,fr). Leer: nur die gesprochene Sprache. Eine Sprache, die in der Datei schon gesprochen wird, wird nicht übersetzt. Braucht den Übersetzer (MADLAD-400, 1,8 GB, einmal geladen); mit 4 Prozessorkernen dauert das etwa ein Viertel der Filmlänge, mit Grafikkarte viel schneller. |
 | `outputFolder` | `` | Ordner für die Ergebnisse. Leer: neben dem Video. |
 | `watchFolder` | `` | Überwachter Ordner: Jedes Video, das dort landet (auch in Ordnern darin), bekommt von selbst Untertitel, solange das Programm läuft. Leer: aus. |
 | `silenceFilter` | `true` | Stillefilter: Untertitel nur, wenn jemand spricht, nichts Erfundenes in Musik oder Stille. |

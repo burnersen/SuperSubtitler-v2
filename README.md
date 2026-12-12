@@ -142,7 +142,7 @@ The page has every setting under **Settings**. They are kept in a settings file,
 | `container` | `mkv` | The video with subtitles: mkv (keeps every track) or mp4 (plays on more TVs and phones; becomes mkv when a track does not fit, with the reason). |
 | `srtOnly` | `false` | true: only the .srt files, no video with the subtitles inside. |
 | `keepSubtitles` | `all` | Which subtitle tracks the new video gets: all (those of the original and the new ones), new (only the new ones), or languages like de,en (old and new ones of these languages only). Audio tracks always stay as they are. |
-| `translateTo` | | Also subtitles in these languages, translated from what is spoken (like de, or de,fr). Empty: only the spoken language. A language that is spoken in the file already is not translated. Needs the translator (MADLAD-400, 1.8 GB, downloaded once); on 4 processor cores it takes about as long as the film runs, a graphics card is much faster. |
+| `translateTo` | | Also subtitles in these languages, translated from what is spoken (like de, or de,fr). Empty: only the spoken language. A language that is spoken in the file already is not translated. Needs the translator (MADLAD-400, 1.8 GB, downloaded once); on 4 processor cores it takes about a quarter of the film's length, a graphics card is much faster. |
 | `outputFolder` | `` | Folder for the results. Empty: next to the video. |
 | `watchFolder` | `` | Watched folder: every video that lands there (also in folders inside it) gets subtitles by itself while the program runs. Empty: off. |
 | `silenceFilter` | `true` | Silence filter: subtitles only while someone speaks, nothing made up in music or silence (true or false). |

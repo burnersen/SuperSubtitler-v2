@@ -28,6 +28,7 @@ import (
 
 	"github.com/burnersen/SuperSubtitler-v2/internal/job"
 	"github.com/burnersen/SuperSubtitler-v2/internal/lang"
+	"github.com/burnersen/SuperSubtitler-v2/internal/media"
 	"github.com/burnersen/SuperSubtitler-v2/internal/runtime"
 	"github.com/burnersen/SuperSubtitler-v2/internal/subtitle"
 	"github.com/burnersen/SuperSubtitler-v2/internal/web"
@@ -288,6 +289,13 @@ func (s *webServer) runJob(ctx context.Context, j *webJob, emit func(job.Event))
 		}
 		st.TranslateTo = splitList(codes)
 	}
+	if j.Opts.Keep != nil {
+		keep, err := parseKeepSubtitles(*j.Opts.Keep)
+		if err != nil {
+			return nil, userError(err, "Unknown choice of subtitle tracks: "+*j.Opts.Keep, "Write all, new, or languages like de,en.")
+		}
+		st.Keep = media.ParseKeep(keep)
+	}
 	for _, t := range j.Opts.Tracks {
 		st.Tracks = append(st.Tracks, t-1)
 	}
@@ -474,14 +482,15 @@ func (s *webServer) state(w http.ResponseWriter, r *http.Request) {
 		names = []string{}
 	}
 	writeJSON(w, map[string]any{
-		"jobs":        s.q.list(),
-		"download":    dl,
-		"setup":       setup,
-		"missing":     map[string]any{"names": names, "bytes": bytes},
-		"watch":       map[string]any{"folder": cfg.WatchFolder, "problem": watchFolderProblem(cfg.WatchFolder)},
-		"model":       cfg.Model,
-		"translateTo": cfg.TranslateTo,
-		"outputs":     map[string]any{"container": cfg.Container, "srtOnly": cfg.SRTOnly, "folder": cfg.OutputFolder},
+		"jobs":          s.q.list(),
+		"download":      dl,
+		"setup":         setup,
+		"missing":       map[string]any{"names": names, "bytes": bytes},
+		"watch":         map[string]any{"folder": cfg.WatchFolder, "problem": watchFolderProblem(cfg.WatchFolder)},
+		"model":         cfg.Model,
+		"translateTo":   cfg.TranslateTo,
+		"keepSubtitles": cfg.KeepSubtitles,
+		"outputs":       map[string]any{"container": cfg.Container, "srtOnly": cfg.SRTOnly, "folder": cfg.OutputFolder},
 	})
 }
 

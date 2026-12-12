@@ -148,44 +148,44 @@
     }
   },
   "translator": {
-    "version": "llama.cpp e3473aa build 2",
+    "version": "llama.cpp e3473aa build 3",
     "license": "MIT",
     "source": "https://github.com/ggml-org/llama.cpp/tree/e3473aa5c01f53482aaa1bb5174e26673faf2ccf",
     "builds": {
       "linux-amd64": {
-        "file": "translate-engine-e3473aa-2-linux-amd64.tar.gz",
-        "size": 22299778,
-        "sha256": "3fa973a2c6fb40aa5f957bad2043944a96172c286ab063da3afe3be4a00a4cba",
+        "file": "translate-engine-e3473aa-3-linux-amd64.tar.gz",
+        "size": 22301007,
+        "sha256": "b2953524adaf28676c043f1b34ef70afb1a6538fa8c3707c6d07f8a98ff20369",
         "build": "https://github.com/burnersen/SuperSubtitler-v2/actions/workflows/translator.yml",
         "urls": [
-          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/translate-engine-e3473aa-2-linux-amd64.tar.gz"
+          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/translate-engine-e3473aa-3-linux-amd64.tar.gz"
         ]
       },
       "linux-arm64": {
-        "file": "translate-engine-e3473aa-2-linux-arm64.tar.gz",
-        "size": 5294666,
-        "sha256": "0519fb96289f0485d94ae203b06c236bc84b1a75092adf8e33656e555758573d",
+        "file": "translate-engine-e3473aa-3-linux-arm64.tar.gz",
+        "size": 5294277,
+        "sha256": "24db9cad4f6bb57d56532c688ea77739979cc28c863376b25c354c75b0634521",
         "build": "https://github.com/burnersen/SuperSubtitler-v2/actions/workflows/translator.yml",
         "urls": [
-          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/translate-engine-e3473aa-2-linux-arm64.tar.gz"
+          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/translate-engine-e3473aa-3-linux-arm64.tar.gz"
         ]
       },
       "windows-amd64": {
-        "file": "translate-engine-e3473aa-2-windows-amd64.zip",
-        "size": 18005052,
-        "sha256": "7a01443f51caef30ce234ce3303ab997b0ad481d5db6955921433ab8f2d1dd89",
+        "file": "translate-engine-e3473aa-3-windows-amd64.zip",
+        "size": 18007946,
+        "sha256": "333260d7944d1eaa2601a11eed82e4ec05e00b4d562d9e078fe5ad24b08148e0",
         "build": "https://github.com/burnersen/SuperSubtitler-v2/actions/workflows/translator.yml",
         "urls": [
-          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/translate-engine-e3473aa-2-windows-amd64.zip"
+          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/translate-engine-e3473aa-3-windows-amd64.zip"
         ]
       },
       "windows-arm64": {
-        "file": "translate-engine-e3473aa-2-windows-arm64.zip",
-        "size": 2384306,
-        "sha256": "debc6e5e8e751903e047805e05bc977c574305795f7e28c3dc1c5dcdc742d718",
+        "file": "translate-engine-e3473aa-3-windows-arm64.zip",
+        "size": 2386592,
+        "sha256": "e1b97cb59f2a3d294caec276868978437c4169b89556a79118e96ec65c8db62e",
         "build": "https://github.com/burnersen/SuperSubtitler-v2/actions/workflows/translator.yml",
         "urls": [
-          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/translate-engine-e3473aa-2-windows-arm64.zip"
+          "https://github.com/burnersen/SuperSubtitler-v2/releases/download/runtime/translate-engine-e3473aa-3-windows-arm64.zip"
         ]
       }
     }

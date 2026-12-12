@@ -24,10 +24,11 @@ const Browse = (() => {
     const langSel = h("select", {}, h("option", { value: "", text: T("Find out by itself") }),
       info.languages.map((l) => h("option", { value: l.code, text: I18N.lang() === "de" ? l.de : l.en })));
     const translate = h("input", { type: "checkbox" });
-    const modelSel = h("select", {}, h("option", { value: "", text: T("As in the settings") }),
+    const modelSel = h("select", {}, h("option", { value: "", text: T("As in the settings") + (App.model() ? " (" + App.model() + ")" : "") }),
       info.models.map((m) => h("option", { value: m.key, text: T(m.name) + " (" + UI.size(m.size) + ")" })));
     const force = h("input", { type: "checkbox" });
     const toInput = h("input", { type: "text", value: App.translateTo(), placeholder: T("e.g. de or de,fr"), spellcheck: "false" });
+    const keepInput = h("input", { type: "text", value: App.keepSubtitles(), placeholder: T("all, new or de,en"), spellcheck: "false" });
     const tracksBox = h("div", {});
     let tracks = null; // chosen 1-based tracks after "Choose audio tracks"
     const tracksBtn = h("button", { type: "button", class: "ghost", text: T("Choose audio tracks …") });
@@ -158,7 +159,7 @@ const Browse = (() => {
     });
 
     start.addEventListener("click", async () => {
-      const opts = { lang: langSel.value, translate: translate.checked, model: modelSel.value, force: force.checked, tracks: tracks || [], to: toInput.value.trim() };
+      const opts = { lang: langSel.value, translate: translate.checked, model: modelSel.value, force: force.checked, tracks: tracks || [], to: toInput.value.trim(), keep: keepInput.value.trim() || "all" };
       start.disabled = true;
       try {
         const r = await post("/api/jobs", { paths: [...chosen.keys()], opts });
@@ -176,11 +177,13 @@ const Browse = (() => {
       h("div", { class: "choose-line" }, count, h("span", {}, allFiles, " · ", wholeFolder)),
       errBox,
       h("div", { class: "options" },
+        h("p", { class: "hint", text: T("Prefilled from the settings; a change here counts for these videos only.") }),
         h("div", { class: "grid2" },
           h("label", { class: "field" }, h("span", { text: T("Language spoken") }), langSel),
           h("label", { class: "field" }, h("span", { text: T("Speech model") }), modelSel)),
         h("label", { class: "check" }, translate, h("span", {}, T("Subtitles in English"), h("span", { class: "hint", text: T("Translated by the speech model, whatever language is spoken.") }))),
         h("label", { class: "field" }, h("span", {}, T("Also subtitles in"), h("span", { class: "hint", text: T("Translated from what is spoken (MADLAD-400). Empty: only the spoken language.") })), toInput),
+        h("label", { class: "field" }, h("span", {}, T("Subtitles in the new video"), h("span", { class: "hint", text: T("all: the old and the new ones; new: only the new ones; or languages like de,en. Audio tracks always stay.") })), keepInput),
         h("label", { class: "check" }, force, h("span", {}, T("Again, even when subtitles are there"))),
         h("div", { class: "row" }, tracksBtn), tracksBox),
       h("div", { class: "dialog-buttons" }, h("button", { type: "button", class: "ghost", text: T("Cancel"), onclick: closeDialog }), start),

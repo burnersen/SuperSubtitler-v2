@@ -252,7 +252,7 @@ std::vector<std::pair<int, int>> speech(const Args & a, const std::vector<float>
 // the very start of the audio when the first speech is in its first 30 s):
 // a soft first word under music or noise is easily missed by the filter.
 std::vector<std::pair<int, int>> windows(const std::vector<std::pair<int, int>> & sp, int n_samples) {
-    const int max_len = 30 * kRate - kLeadIn, lead = kRate, tail = kRate / 2; // with the lead-in one pass of the model
+    const int max_len = 30 * kRate - kLeadIn, lead = kRate * 3 / 2, tail = kRate / 2; // with the lead-in one pass of the model
     std::vector<std::pair<int, int>> out;
     for (const auto & piece : sp) {
         const int s0 = piece.first, s1 = piece.second;
@@ -268,7 +268,10 @@ std::vector<std::pair<int, int>> windows(const std::vector<std::pair<int, int>> 
     for (size_t i = 0; i < out.size(); i++) {
         const int floor = i == 0 ? 0 : out[i - 1].second;
         int start = std::max(floor, out[i].first - lead);
-        if (i == 0 && out[i].second <= max_len) start = 0;
+        // The film's very start only when the speech starts there: a first
+        // window that begins with long music or noise makes the model skip
+        // the first words.
+        if (i == 0 && out[i].first <= lead) start = 0;
         out[i].first = std::max(start, out[i].second - max_len);
         const int ceil = i + 1 < out.size() ? out[i + 1].first : n_samples;
         out[i].second = std::min({ceil, out[i].second + tail, out[i].first + max_len});
