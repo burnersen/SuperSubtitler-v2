@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/burnersen/SuperSubtitler-v2/internal/engine"
 	"github.com/burnersen/SuperSubtitler-v2/internal/lang"
@@ -434,9 +435,10 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 			return nil, err
 		}
 		emit(Event{Stage: StageTranscribe, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Lang: p.lang, Text: transcribeText(p.ordinal, p.lang)})
+		prompt := promptFor(s.Prompt, p.lang, s.Translate)
 		out, err := eng.Transcribe(ctx, raw, engine.Options{
 			Model: model, Language: p.lang, Translate: s.Translate, VADModel: vad,
-			VADThreshold: s.VADThreshold, VADPadMS: s.VADPadMS, Beam: s.Beam, Prompt: promptFor(s.Prompt, p.lang, s.Translate),
+			VADThreshold: s.VADThreshold, VADPadMS: s.VADPadMS, Beam: s.Beam, Prompt: prompt,
 			DTW: engine.DTWPreset(model),
 		}, func(pc int) {
 			emit(Event{Stage: StageTranscribe, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Lang: p.lang, Percent: float64(pc), Text: transcribeText(p.ordinal, p.lang)})
@@ -445,6 +447,7 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 		if err != nil {
 			return nil, err
 		}
+		out.Segments = dropPromptEcho(out.Segments, prompt)
 		outLang := p.lang
 		if outLang == "" {
 			outLang = out.Language
@@ -812,6 +815,36 @@ var startPrompts = map[string]string{
 
 // promptFor is the user's prompt, or else the start sentence of the
 // language that is written down.
+// dropPromptEcho removes what the model only repeated from the start
+// prompt: in music before the first words it may write the prompt's last
+// sentence ("I'm fine, thanks.") although nobody says it. Such an echo is
+// the end of the prompt, word for word, and the model is unsure of it;
+// the same words really spoken come with high certainty.
+func dropPromptEcho(segs []engine.Segment, prompt string) []engine.Segment {
+	p := plainWords(prompt)
+	if p == "" {
+		return segs
+	}
+	return slices.DeleteFunc(segs, func(seg engine.Segment) bool {
+		t := plainWords(seg.Text)
+		if t == "" || (t != p && !strings.HasSuffix(p, " "+t)) || len(seg.Tokens) == 0 {
+			return false
+		}
+		sum := 0.0
+		for _, tok := range seg.Tokens {
+			sum += tok.P
+		}
+		return sum/float64(len(seg.Tokens)) < 0.8
+	})
+}
+
+// plainWords: lower case words without punctuation, one space between.
+func plainWords(s string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\''
+	}), " ")
+}
+
 func promptFor(user, language string, translate bool) string {
 	if user != "" {
 		return user
