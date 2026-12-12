@@ -194,7 +194,7 @@ func cliProgress(out *output) func(job.Event) {
 		last, lastTrack, lastStep = e.Stage, e.Track, step
 		if first {
 			out.Info(e.Text)
-		} else if e.Stage == job.StageTranscribe || e.Stage == job.StageExtract {
+		} else if e.Stage == job.StageTranscribe || e.Stage == job.StageExtract || e.Stage == job.StageTranslate {
 			out.Info(fmt.Sprintf("  %d%%", step*10))
 		}
 	}
