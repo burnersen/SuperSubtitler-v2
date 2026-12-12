@@ -2,7 +2,7 @@
 # Copyright (C) 2026 burnersen
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# Built inside the llama.cpp tree: engine.yml copies this folder to
+# Built inside the llama.cpp tree: translator.yml copies this folder to
 # examples/ssv2-translate and adds it to examples/CMakeLists.txt.
 set(TARGET ssv2-translate)
 add_executable(${TARGET} ssv2-translate.cpp)

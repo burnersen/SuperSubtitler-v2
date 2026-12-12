@@ -1,0 +1,280 @@
+# SuperSubtitler-v2 (https://github.com/burnersen/SuperSubtitler-v2)
+# Copyright (C) 2026 burnersen
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# Builds the translator (llama.cpp, MIT) from its exact source for every
+# platform and puts it into the own mirror (release "runtime" of this repo),
+# where the program downloads it from (internal/runtime/runtime.json).
+#
+#   Actions > Translator > Run workflow
+#
+# One package per platform: ssv2-translate (translate/, our small program on
+# top of llama.cpp that translates one line after the other with the
+# MADLAD-400 model) plus llama.cpp's libraries and the ggml backends, loaded
+# at run time (GGML_BACKEND_DL), the same way as the speech engine
+# (engine.yml). It is a package of its own: llama.cpp brings its own ggml,
+# which must not be mixed with the one of whisper.cpp.
+#
+# Every package is tested on its own kind of computer: it must translate an
+# English sentence into German with the pinned MADLAD-400 model (kit 06, T5).
+# Only then is it published. The text of the release lists size and
+# SHA-256 of every file; they go into runtime.json by hand.
+name: Translator
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Put the packages into the mirror (off: only build and test)'
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - '.github/workflows/translator.yml'
+      - 'translate/**'
+
+permissions:
+  contents: write
+
+env:
+  LLAMA_COMMIT: e3473aa5c01f53482aaa1bb5174e26673faf2ccf
+  LLAMA_SHORT: e3473aa
+  # Raise with every change of translate/ that users need: a package never
+  # changes under its name, older program versions keep theirs.
+  TRANSLATE_BUILD: "1"
+  MODEL_URL: https://huggingface.co/mtsdurica/madlad400-3b-mt-Q4_K_M-GGUF/resolve/main/madlad400-3b-mt-q4_k_m.gguf
+  VULKAN_VERSION: 1.4.313.0
+  VULKAN_VERSION_WIN: 1.4.313.2
+
+concurrency:
+  group: translator-${{ github.ref }}
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            platform: linux-amd64
+            vulkan: true
+          - runner: ubuntu-22.04-arm
+            platform: linux-arm64
+            vulkan: false
+    # 22.04: glibc 2.35, so the engine also runs on Debian 12 and Ubuntu 22.04.
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ggml-org/llama.cpp
+          ref: ${{ env.LLAMA_COMMIT }}
+          path: llama.cpp
+      - uses: actions/checkout@v7
+        with:
+          path: own
+      - name: add ssv2-translate to the llama.cpp tree
+        shell: bash
+        run: |
+          cp -r own/translate llama.cpp/examples/ssv2-translate
+          sed -i 's/    add_subdirectory(simple)$/    add_subdirectory(simple)\n    add_subdirectory(ssv2-translate)/' llama.cpp/examples/CMakeLists.txt
+          grep -q ssv2-translate llama.cpp/examples/CMakeLists.txt
+      - name: Vulkan SDK
+        if: matrix.vulkan
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o vk.tar.xz "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_VERSION.tar.xz"
+          mkdir -p "$RUNNER_TEMP/vk" && tar -xf vk.tar.xz -C "$RUNNER_TEMP/vk"
+          sdk="$RUNNER_TEMP/vk/$VULKAN_VERSION/x86_64"
+          echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$sdk/lib" >> "$GITHUB_ENV"
+      - name: build
+        working-directory: llama.cpp
+        run: |
+          set -euo pipefail
+          # The compilers of 22.04 (GCC 11 and 12) do not know the newest ARM
+          # level (armv9.2-a with SME): clang 15 does, and it uses the
+          # system's libstdc++, so the engine still runs on Debian 12.
+          if [ "$(uname -m)" = aarch64 ]; then
+            sudo apt-get install -y -q clang-15 >/dev/null
+            export CC=clang-15 CXX=clang++-15
+          fi
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN' -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+            -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
+            -DGGML_VULKAN=${{ matrix.vulkan && 'ON' || 'OFF' }} \
+            -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_APP=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_EXAMPLES=ON
+          cmake --build build --config Release -j "$(nproc)" --target ssv2-translate
+          ls -la build/bin
+      - name: package
+        run: |
+          set -euo pipefail
+          name="translate-engine-${LLAMA_SHORT}-${TRANSLATE_BUILD}-${{ matrix.platform }}"
+          mkdir -p "pkg/$name"
+          cp -a llama.cpp/build/bin/ssv2-translate "pkg/$name/"
+          cp -a llama.cpp/build/bin/*.so* "pkg/$name/"
+          cp llama.cpp/LICENSE "pkg/$name/LICENSE-llama.cpp.txt"
+          strip --strip-unneeded "pkg/$name"/ssv2-translate "pkg/$name"/*.so* 2>/dev/null || true
+          tar -C pkg -czf "$name.tar.gz" "$name"
+          ls -la "$name.tar.gz"
+          echo "PKG=$name" >> "$GITHUB_ENV"
+      - name: live test (MADLAD-400, English to German)
+        run: |
+          set -euo pipefail
+          mkdir t && tar -xzf "$PKG.tar.gz" -C t
+          curl -fsSL --retry 3 -o madlad.gguf "$MODEL_URL"
+          env -u LD_LIBRARY_PATH "t/$PKG/ssv2-translate" version
+          printf 'I have to say it again.\nThe weather is nice today.\n' | env -u LD_LIBRARY_PATH "t/$PKG/ssv2-translate" --model madlad.gguf --to de --no-gpu | tee out.txt
+          test "$(wc -l < out.txt)" = 2
+          grep -qi "wetter" out.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PKG }}
+          path: ${{ env.PKG }}.tar.gz
+          retention-days: 7
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-amd64
+            arch: x64
+            vulkan: true
+          - platform: windows-arm64
+            arch: arm64
+            vulkan: false
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ggml-org/llama.cpp
+          ref: ${{ env.LLAMA_COMMIT }}
+          path: llama.cpp
+      - uses: actions/checkout@v7
+        with:
+          path: own
+      - name: add ssv2-translate to the llama.cpp tree
+        shell: bash
+        run: |
+          cp -r own/translate llama.cpp/examples/ssv2-translate
+          sed -i 's/    add_subdirectory(simple)$/    add_subdirectory(simple)\n    add_subdirectory(ssv2-translate)/' llama.cpp/examples/CMakeLists.txt
+          grep -q ssv2-translate llama.cpp/examples/CMakeLists.txt
+      - name: Vulkan SDK
+        if: matrix.vulkan
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\vk.exe" "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION_WIN/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION_WIN.exe"
+          & "$env:RUNNER_TEMP\vk.exe" --accept-licenses --default-answer --confirm-command install
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_VERSION_WIN"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$env:VULKAN_VERSION_WIN\bin"
+      - name: build (x64, MSVC)
+        if: matrix.arch == 'x64'
+        working-directory: llama.cpp
+        shell: pwsh
+        run: |
+          cmake -S . -B build -A x64 -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON `
+            -DGGML_VULKAN=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_APP=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_EXAMPLES=ON
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake --build build --config Release -j $env:NUMBER_OF_PROCESSORS --target ssv2-translate
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem build/bin/Release
+      # ggml has no CPU variants for Windows on ARM: one build for every
+      # ARM64 Windows PC (Snapdragon 8cx and newer all have dotprod and fp16).
+      - name: build (ARM64, clang)
+        if: matrix.arch == 'arm64'
+        working-directory: llama.cpp
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64_arm64
+          cmake -S . -B build -G "Ninja Multi-Config" -D CMAKE_TOOLCHAIN_FILE=cmake/arm64-windows-llvm.cmake ^
+            -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 ^
+            -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_APP=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_EXAMPLES=ON || exit /b 1
+          cmake --build build --config Release -j %NUMBER_OF_PROCESSORS% --target ssv2-translate || exit /b 1
+          dir build\bin\Release
+      - name: package
+        shell: pwsh
+        run: |
+          $name = "translate-engine-$($env:LLAMA_SHORT)-$($env:TRANSLATE_BUILD)-${{ matrix.platform }}"
+          New-Item -ItemType Directory -Force "pkg/$name" | Out-Null
+          Copy-Item llama.cpp/build/bin/Release/ssv2-translate.exe "pkg/$name/"
+          Copy-Item llama.cpp/build/bin/Release/*.dll "pkg/$name/"
+          Copy-Item llama.cpp/LICENSE "pkg/$name/LICENSE-llama.cpp.txt"
+          Compress-Archive -Path "pkg/$name" -DestinationPath "$name.zip"
+          Get-Item "$name.zip"
+          Add-Content $env:GITHUB_ENV "PKG=$name"
+      - name: live test (MADLAD-400, English to German)
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          Expand-Archive "$env:PKG.zip" -DestinationPath t
+          curl.exe -fsSL --retry 3 -o madlad.gguf $env:MODEL_URL
+          & "t/$env:PKG/ssv2-translate.exe" version
+          "The weather is nice today." | & "t/$env:PKG/ssv2-translate.exe" --model madlad.gguf --to de --no-gpu > out.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Content out.txt
+          if (-not (Select-String -Path out.txt -Pattern "wetter" -Quiet)) { exit 1 }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PKG }}
+          path: ${{ env.PKG }}.zip
+          retention-days: 7
+
+  # The ARM64 Windows package is built on x64 (no ARM64 Windows runner for
+  # every account); it is started for real here.
+  windows-arm64-test:
+    needs: windows
+    runs-on: windows-11-arm
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: translate-engine-*-windows-arm64
+          merge-multiple: true
+      - name: live test
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem translate-engine-*-windows-arm64.zip | Select-Object -First 1
+          Expand-Archive $zip.FullName -DestinationPath t
+          $dir = (Get-ChildItem t | Select-Object -First 1).FullName
+          curl.exe -fsSL --retry 3 -o madlad.gguf $env:MODEL_URL
+          & "$dir/ssv2-translate.exe" version
+          "The weather is nice today." | & "$dir/ssv2-translate.exe" --model madlad.gguf --to de > out.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Content out.txt
+          if (-not (Select-String -Path out.txt -Pattern "wetter" -Quiet)) { exit 1 }
+
+  publish:
+    needs: [linux, windows]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: translate-engine-*
+          merge-multiple: true
+          path: pkg
+      - name: mirror
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd pkg
+          {
+            echo "## llama.cpp ${LLAMA_SHORT} (translator)"
+            echo
+            echo "Built by .github/workflows/translator.yml from the exact source: https://github.com/ggml-org/llama.cpp/tree/${LLAMA_COMMIT} (MIT license, included in every package)."
+            echo
+            echo "| File | Size | SHA-256 |"
+            echo "|---|---|---|"
+            for f in *; do echo "| \`$f\` | $(stat -c %s "$f") | \`$(sha256sum "$f" | cut -d' ' -f1)\` |"; done
+          } > ../translator-notes.md
+          cat ../translator-notes.md
+          if ! gh release view runtime -R "$REPO" >/dev/null 2>&1; then
+            gh release create runtime -R "$REPO" --target "$GITHUB_SHA" --title "Runtime files (mirror)" \
+              --notes "The files SuperSubtitler-v2 downloads: engine, FFmpeg and models, each checked by size and SHA-256 (internal/runtime/runtime.json). Not a program release." \
+              --prerelease --latest=false
+          fi
+          gh release upload runtime -R "$REPO" ./* --clobber
+          echo "$(cat ../translator-notes.md)" >> "$GITHUB_STEP_SUMMARY"

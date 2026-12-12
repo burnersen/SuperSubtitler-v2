@@ -5,7 +5,7 @@
 // ssv2-translate: the small program between SuperSubtitler-v2 and
 // llama.cpp that translates subtitle text with MADLAD-400 (Google, Apache
 // 2.0; the same model as SuperSubtitler 1). It is built together with
-// llama.cpp by .github/workflows/engine.yml.
+// llama.cpp by .github/workflows/translator.yml.
 //
 //   ssv2-translate --model M --to LANG [--threads N] [--no-gpu]
 //   ssv2-translate version
