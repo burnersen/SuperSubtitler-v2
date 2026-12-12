@@ -115,6 +115,7 @@ type Token struct {
 type Segment struct {
 	T0, T1   int64
 	NoSpeech float64 `json:"no_speech"`
+	Lang     string  // set when the piece is in another language than the track (a song in English in a German film)
 	Text     string
 	Tokens   []Token
 }
@@ -136,6 +137,7 @@ type Options struct {
 	VADPadMS     int
 	Beam         int
 	Prompt       string
+	Other        bool   // pieces clearly in another language are written down in that language (Segment.Lang)
 	DTW          string // alignment heads of the model for exact word times ("turbo", "large-v3", "small"), "" without
 }
 
@@ -165,6 +167,9 @@ func (e *Engine) Transcribe(ctx context.Context, audio string, o Options, progre
 	if o.DTW != "" {
 		args = append(args, "--dtw", o.DTW)
 	}
+	if o.Other {
+		args = append(args, "--other-languages")
+	}
 	out, err := e.run(ctx, progress, args...)
 	if err != nil {
 		return nil, err
@@ -179,6 +184,7 @@ func parseResult(data []byte) (*Result, error) {
 			T0       int64   `json:"t0"`
 			T1       int64   `json:"t1"`
 			NoSpeech float64 `json:"no_speech"`
+			Lang     string  `json:"lang"`
 			Text     string  `json:"text"`
 			Tokens   []struct {
 				T0  int64   `json:"t0"`
@@ -198,7 +204,7 @@ func parseResult(data []byte) (*Result, error) {
 	}
 	r := &Result{Language: lang.Code(raw.Language), Speech: raw.Speech}
 	for _, s := range raw.Segments {
-		seg := Segment{T0: s.T0, T1: s.T1, NoSpeech: s.NoSpeech, Text: s.Text}
+		seg := Segment{T0: s.T0, T1: s.T1, NoSpeech: s.NoSpeech, Lang: lang.Code(s.Lang), Text: s.Text}
 		for _, t := range s.Tokens {
 			b, err := hex.DecodeString(t.Hex)
 			if err != nil {

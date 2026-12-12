@@ -10,7 +10,7 @@
 //   ssv2-engine transcribe --model M --audio A [--language L|auto] [--translate]
 //                          [--vad-model V] [--vad-threshold T] [--vad-pad MS]
 //                          [--threads N] [--beam N] [--prompt TEXT] [--no-gpu]
-//                          [--dtw turbo|large-v3|small]
+//                          [--dtw turbo|large-v3|small] [--other-languages]
 //
 // A is raw 16 kHz mono float32 (FFmpeg: -f f32le). With the silence filter
 // the engine finds the speech itself and hears it in windows of up to 30
@@ -39,7 +39,7 @@ namespace {
 
 struct Args {
     std::string cmd, model, audio, language = "auto", vad_model, prompt, offsets, dtw;
-    bool translate = false, no_gpu = false;
+    bool translate = false, no_gpu = false, other_languages = false;
     float vad_threshold = 0.5f;
     int vad_pad = 200, threads = 0, beam = 5;
 };
@@ -71,6 +71,7 @@ Args parse(int argc, char ** argv) {
         else if (k == "--prompt") a.prompt = next();
         else if (k == "--offsets") a.offsets = next();
         else if (k == "--no-gpu") a.no_gpu = true;
+        else if (k == "--other-languages") a.other_languages = true;
         else if (k == "--dtw") a.dtw = next();
         else fail("unknown argument " + k);
     }
@@ -334,15 +335,47 @@ void hex(std::string & out, const char * text) {
 }
 
 // segments appends the result of one window; offset in ms.
-void segments(whisper_context * ctx, int64_t offset, bool dtw, bool & first_seg, std::string & out) {
+// other_language tells which language the model hears in the piece it just
+// wrote down, when that is clearly not main (a song in English in a German
+// film): one step of the decoder on the piece it heard last, as whisper.cpp
+// detects a language, without hearing the piece again. nullptr when it is
+// main or unsure.
+const char * other_language(whisper_context * ctx, int main_id, int threads) {
+    whisper_token sot = whisper_token_sot(ctx);
+    if (whisper_decode(ctx, &sot, 1, 0, threads) != 0) return nullptr;
+    const float * logits = whisper_get_logits(ctx);
+    int best = -1;
+    float max = -1e30f;
+    for (int l = 0; l <= whisper_lang_max_id(); l++) {
+        const float v = logits[whisper_token_lang(ctx, l)];
+        if (v > max) max = v, best = l;
+    }
+    double sum = 0;
+    for (int l = 0; l <= whisper_lang_max_id(); l++) sum += std::exp(logits[whisper_token_lang(ctx, l)] - max);
+    const double p = 1.0 / sum; // of the best
+    if (best < 0 || best == main_id || p < 0.8) return nullptr;
+    return whisper_lang_str(best);
+}
+
+// Seg is one written down segment as JSON, with its times in ms.
+struct Seg {
+    int64_t t0, t1;
+    std::string json;
+};
+
+// segments gives the result of one window; offset in ms.
+std::vector<Seg> segments(whisper_context * ctx, int64_t offset, bool dtw, const char * lang) {
     const int n = whisper_full_n_segments(ctx);
     const whisper_token eot = whisper_token_eot(ctx);
+    std::vector<Seg> all;
     for (int i = 0; i < n; i++) {
-        if (!first_seg) out += ',';
-        first_seg = false;
+        all.push_back({offset + whisper_full_get_segment_t0(ctx, i) * 10, offset + whisper_full_get_segment_t1(ctx, i) * 10, ""});
+        std::string & out = all.back().json;
         out += "{\"t0\":" + std::to_string(offset + whisper_full_get_segment_t0(ctx, i) * 10) +
                ",\"t1\":" + std::to_string(offset + whisper_full_get_segment_t1(ctx, i) * 10) +
-               ",\"no_speech\":" + std::to_string(whisper_full_get_segment_no_speech_prob(ctx, i)) + ",\"text\":";
+               ",\"no_speech\":" + std::to_string(whisper_full_get_segment_no_speech_prob(ctx, i));
+        if (lang) out += std::string(",\"lang\":\"") + lang + "\"";
+        out += ",\"text\":";
         json_str(out, whisper_full_get_segment_text(ctx, i));
         out += ",\"tokens\":[";
         const int nt = whisper_full_n_tokens(ctx, i);
@@ -361,6 +394,27 @@ void segments(whisper_context * ctx, int64_t offset, bool dtw, bool & first_seg,
         }
         out += "]}";
     }
+    return all;
+}
+
+// in_other tells for every segment whether it is in other rather than in
+// main, each heard alone; a segment under a second takes its neighbour's.
+std::vector<bool> in_other(whisper_context * ctx, const std::vector<float> & buf, int64_t offset, const std::vector<Seg> & segs, int main_id, int other_id, int threads) {
+    std::vector<int> v(segs.size(), -1);
+    std::vector<float> probs(whisper_lang_max_id() + 1);
+    for (size_t i = 0; i < segs.size(); i++) {
+        const int b0 = (int) std::clamp<int64_t>((segs[i].t0 - offset) * kRate / 1000, 0, (int64_t) buf.size());
+        const int b1 = (int) std::clamp<int64_t>((segs[i].t1 - offset) * kRate / 1000, 0, (int64_t) buf.size());
+        if (b1 - b0 < kRate) continue;
+        if (whisper_pcm_to_mel(ctx, buf.data() + b0, b1 - b0, threads) != 0) continue;
+        if (whisper_lang_auto_detect(ctx, 0, threads, probs.data()) < 0) continue;
+        v[i] = probs[other_id] > probs[main_id];
+    }
+    for (size_t i = 1; i < v.size(); i++) if (v[i] < 0) v[i] = v[i - 1];
+    for (size_t i = v.size(); i-- > 1;) if (v[i - 1] < 0) v[i - 1] = v[i];
+    std::vector<bool> out(v.size());
+    for (size_t i = 0; i < v.size(); i++) out[i] = v[i] > 0;
+    return out;
 }
 
 int transcribe(const Args & a) {
@@ -401,8 +455,7 @@ int transcribe(const Args & a) {
     double total = 0;
     for (const auto & w : win) total += w.second - w.first;
 
-    std::string segs;
-    bool first_seg = true;
+    std::vector<Seg> segs;
     const char * found = nullptr;
     for (const auto & w : win) {
         const int s = w.first, e = w.second;
@@ -416,13 +469,48 @@ int transcribe(const Args & a) {
         if (whisper_full(ctx, p, buf.data(), (int) buf.size()) != 0) fail("the transcription failed", 6);
         if (!found) found = whisper_lang_str(whisper_full_lang_id(ctx));
         if (language == "auto" && found) language = found; // one language for the whole track
-        segments(ctx, ((int64_t) s - kLeadIn) * 1000 / kRate, !a.dtw.empty(), first_seg, segs);
+        const int64_t offset = ((int64_t) s - kLeadIn) * 1000 / kRate;
+        const char * other = nullptr;
+        if (a.other_languages && !a.translate && whisper_lang_id(language.c_str()) >= 0) {
+            other = other_language(ctx, whisper_lang_id(language.c_str()), a.threads);
+        }
+        if (!other) {
+            for (auto & g : segments(ctx, offset, !a.dtw.empty(), nullptr)) segs.push_back(std::move(g));
+            pr.done += pr.part;
+            continue;
+        }
+        // Another language in this piece: often only in a part of it (the
+        // film's end, then a song), so every sentence is checked, and only
+        // the parts in the other language are heard again in it.
+        auto heard = segments(ctx, offset, !a.dtw.empty(), nullptr);
+        auto is_other = in_other(ctx, buf, offset, heard, whisper_lang_id(language.c_str()), whisper_lang_id(other), a.threads);
+        whisper_full_params po = p;
+        po.language = other;
+        for (size_t i = 0; i < heard.size();) {
+            if (!is_other[i]) {
+                segs.push_back(std::move(heard[i++]));
+                continue;
+            }
+            size_t j = i;
+            while (j < heard.size() && is_other[j]) j++;
+            const int64_t t0 = heard[i].t0 - 200, t1 = heard[j - 1].t1 + 200; // ms, a little around it
+            const int b0 = (int) std::clamp<int64_t>((t0 - offset) * kRate / 1000, kLeadIn, (int64_t) buf.size());
+            const int b1 = (int) std::clamp<int64_t>((t1 - offset) * kRate / 1000, b0, (int64_t) buf.size());
+            std::fprintf(stderr, "ssv2-engine: %s from %.1f s to %.1f s, written down in it\n", other, t0 / 1000.0, t1 / 1000.0);
+            std::vector<float> part(kLeadIn, 0.0f);
+            part.insert(part.end(), buf.begin() + b0, buf.begin() + b1);
+            if (whisper_full(ctx, po, part.data(), (int) part.size()) != 0) fail("the transcription failed", 6);
+            for (auto & g : segments(ctx, offset + (int64_t) (b0 - kLeadIn) * 1000 / kRate, !a.dtw.empty(), other)) segs.push_back(std::move(g));
+            i = j;
+        }
         pr.done += pr.part;
     }
 
     std::string out = "{\"language\":";
     json_str(out, found ? found : (language == "auto" ? "" : language.c_str()));
-    out += ",\"segments\":[" + segs + "],\"speech\":[";
+    out += ",\"segments\":[";
+    for (size_t i = 0; i < segs.size(); i++) out += (i ? "," : "") + segs[i].json;
+    out += "],\"speech\":[";
     for (size_t i = 0; i < sp.size(); i++) {
         if (i) out += ',';
         out += "[" + std::to_string((int64_t) sp[i].first * 1000 / kRate) + "," + std::to_string((int64_t) sp[i].second * 1000 / kRate) + "]";

@@ -9,8 +9,10 @@ package subtitle
 // Japanese broken between characters, dialogue as "- " lines.
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -424,4 +426,28 @@ func cleanText(s string) string {
 		return r
 	}, s)
 	return strings.TrimSpace(strings.Join(strings.Fields(s), " "))
+}
+
+// Merge puts two sets of subtitles of one track together in time order (the
+// speech and a song in another language, laid out apart). Where one would
+// still show when the next starts, it ends a short gap before.
+func Merge(a, b []Cue, s Layout) []Cue {
+	out := append(slices.Clone(a), b...)
+	slices.SortStableFunc(out, func(x, y Cue) int { return cmp.Compare(x.Start, y.Start) })
+	minGap := float64(s.MinGapMs) / 1000.0
+	for i := 0; i+1 < len(out); i++ {
+		if limit := out[i+1].Start - minGap; out[i].End > limit {
+			out[i].End = max(limit, out[i].Start)
+		}
+	}
+	return out
+}
+
+// Without leaves out the subtitles that are mostly within the time of one
+// of the others.
+func Without(cues, others []Cue) []Cue {
+	return slices.DeleteFunc(slices.Clone(cues), func(c Cue) bool {
+		mid := (c.Start + c.End) / 2
+		return slices.ContainsFunc(others, func(o Cue) bool { return mid >= o.Start && mid <= o.End })
+	})
 }

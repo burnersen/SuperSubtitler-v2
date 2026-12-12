@@ -67,6 +67,7 @@ The first start downloads the speech engine, FFmpeg and a speech model once (abo
 - **Watched folder:** every video that lands in a folder you choose gets subtitles by itself.
 - **Subtitles in your language:** it translates the subtitles into other languages too, for example German subtitles for an English film (`-to:de`, or "Also subtitles in" on the page). The translator (MADLAD-400 by Google, about 400 languages) is downloaded once, only when you use it. The speech model can also write English subtitles for anything directly.
 - **Translate subtitles that are there:** a video that already has good subtitles (a track or an `.srt` next to it) gets them in other languages, line by line with the same times, without hearing the sound ("Translate existing subtitles" on the page, or `-fromsub`).
+- **Other languages inside a track:** an English song or a Russian scene in a German film is written down in its own language and translated into German for the German subtitles.
 - **Music and concerts:** with "Music or concert" (or `-music`) the sung text gets subtitles too.
 - **You choose the subtitle tracks:** keep the old subtitle tracks of the video, only the new ones, or only certain languages. Audio tracks always stay.
 - **Processor or graphics card:** runs on any processor; any graphics card with a Vulkan driver (NVIDIA, AMD, Intel) makes it much faster.
@@ -152,6 +153,7 @@ The page has every setting under **Settings**. They are kept in a settings file,
 | `silenceFilter` | `true` | Silence filter: subtitles only while someone speaks, nothing made up in music or silence (true or false). |
 | `silenceThreshold` | `0.5` | How sure the silence filter must be that it hears speech (0.1 to 0.9; lower finds quiet speech, higher ignores more noise). |
 | `silencePadMs` | `200` | Milliseconds of sound kept before and after speech (0 to 2000). |
+| `otherLanguages` | `true` | Other languages: a part in another language (an English song in a German film) is written down in its language and translated into the track's language (true or false). |
 | `beamSize` | `5` | How many guesses the engine weighs per word (1 to 10; more is a little better and slower). |
 | `prompt` | `` | Words the engine should know: names, places, terms (optional). |
 | `maxCharsPerLine` | `42` | Longest line of a subtitle in characters (20 to 80). |

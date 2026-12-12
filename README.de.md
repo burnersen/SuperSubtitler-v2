@@ -63,6 +63,7 @@ Beim ersten Start werden die Sprach-Engine, FFmpeg und ein Sprachmodell einmal h
 - **Exaktes Timing:** die Untertitel erscheinen, wenn gesprochen wird, auf das Wort genau, auch ganz am Anfang des Films.
 - **Untertitel in deiner Sprache:** es übersetzt auch in andere Sprachen, zum Beispiel deutsche Untertitel für einen englischen Film (`-to:de`, oder "Auch Untertitel in" auf der Seite, z. B. `de,ru`). Der Übersetzer (MADLAD-400 von Google, etwa 400 Sprachen) wird nur geladen, wenn du ihn nutzt.
 - **Vorhandene Untertitel übersetzen:** ein Video, das schon gute Untertitel hat (eine Spur oder eine `.srt` daneben), bekommt sie in anderen Sprachen, Zeile für Zeile mit denselben Zeiten, ohne den Ton zu hören ("Vorhandene Untertitel übersetzen" auf der Seite, oder `-fromsub`).
+- **Andere Sprachen mitten in der Spur:** ein englisches Lied oder eine russische Szene in einem deutschen Film wird in seiner Sprache erkannt und für die deutschen Untertitel ins Deutsche übersetzt.
 - **Musik und Konzerte:** mit "Musik oder Konzert" (oder `-music`) bekommt auch der gesungene Text Untertitel.
 - **Du wählst die Untertitelspuren:** die alten Untertitel des Videos behalten, nur die neuen, oder nur bestimmte Sprachen. Tonspuren bleiben immer.
 - **Saubere Untertitel:** ein Stillefilter verhindert Erfundenes in Musik und Pausen, ein Reiniger entfernt typische Reste ("Untertitel von …"). Die Liste ist eine Textdatei zum Erweitern.
@@ -142,6 +143,7 @@ Alle Einstellungen findest du auf der Seite unter **Einstellungen**. Sie stehen 
 | `silenceFilter` | `true` | Stillefilter: Untertitel nur, wenn jemand spricht, nichts Erfundenes in Musik oder Stille. |
 | `silenceThreshold` | `0.5` | Wie sicher der Stillefilter sein muss, dass er Sprache hört (0.1 bis 0.9; niedriger findet leise Sprache, höher ignoriert mehr Geräusche). |
 | `silencePadMs` | `200` | Millisekunden Ton, die vor und nach der Sprache bleiben (0 bis 2000). |
+| `otherLanguages` | `true` | Andere Sprachen: ein Stück in einer anderen Sprache (ein englisches Lied in einem deutschen Film) wird in seiner Sprache aufgeschrieben und in die Sprache der Tonspur übersetzt. |
 | `beamSize` | `5` | Wie viele Versuche die Engine pro Wort abwägt (1 bis 10; mehr ist etwas besser und langsamer). |
 | `prompt` | `` | Wörter, die die Engine kennen soll: Namen, Orte, Begriffe (freiwillig). |
 | `maxCharsPerLine` | `42` | Längste Zeile eines Untertitels in Zeichen (20 bis 80). |

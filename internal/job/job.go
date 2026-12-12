@@ -42,6 +42,7 @@ type Settings struct {
 	OutDir       string     // "" next to the source
 	Force        bool       // do it again even when the results are there
 	Silence      bool       // the silence filter
+	Other        bool       // parts in another language: written down in it and translated into the track's language
 	VADThreshold float64
 	VADPadMS     int
 	Beam         int
@@ -438,7 +439,7 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 		prompt := promptFor(s.Prompt, p.lang, s.Translate)
 		out, err := eng.Transcribe(ctx, raw, engine.Options{
 			Model: model, Language: p.lang, Translate: s.Translate, VADModel: vad,
-			VADThreshold: s.VADThreshold, VADPadMS: s.VADPadMS, Beam: s.Beam, Prompt: prompt,
+			VADThreshold: s.VADThreshold, VADPadMS: s.VADPadMS, Beam: s.Beam, Prompt: prompt, Other: s.Other,
 			DTW: engine.DTWPreset(model),
 		}, func(pc int) {
 			emit(Event{Stage: StageTranscribe, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Lang: p.lang, Percent: float64(pc), Text: transcribeText(p.ordinal, p.lang)})
@@ -456,6 +457,16 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 			outLang = "en"
 		}
 		cues := s.Cleaner.Filter(subtitle.Build(out, s.Layout))
+		var heard map[string][]subtitle.Cue
+		if s.Other && !s.Translate && outLang != "" {
+			var note string
+			if cues, heard, note, err = r.translateOther(ctx, s, out, cues, outLang, emit); err != nil {
+				return nil, err
+			}
+			if note != "" {
+				res.Notes = append(res.Notes, fmt.Sprintf("Track %d: %s", p.ordinal+1, note))
+			}
+		}
 		if len(cues) == 0 {
 			res.Notes = append(res.Notes, fmt.Sprintf("Track %d: no speech found, no subtitles", p.ordinal+1))
 			continue
@@ -474,7 +485,7 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 			title += " (translated)"
 		}
 		subs = append(subs, media.Subtitle{Path: srt, Lang: outLang, Title: title + " (SuperSubtitler-v2)", Default: n == 0})
-		made = append(made, madeTrack{lang: outLang, cues: cues})
+		made = append(made, madeTrack{lang: outLang, cues: cues, heard: heard})
 	}
 
 	if len(s.TranslateTo) > 0 && len(made) > 0 {
@@ -629,8 +640,9 @@ func SRTLang(path string) string {
 
 // madeTrack is the subtitles of one language.
 type madeTrack struct {
-	lang string
-	cues []subtitle.Cue
+	lang  string
+	cues  []subtitle.Cue
+	heard map[string][]subtitle.Cue // parts in other languages as they were heard, by language
 }
 
 // writeSubtitle writes BASE.tag.srt (BASE.tag.2.srt for a second one).
@@ -695,9 +707,86 @@ func (r *Runner) translate(ctx context.Context, s Settings, made []madeTrack, em
 		if s.Layout.KeepTimes {
 			apply = subtitle.ApplyTranslationsKeepTimes
 		}
-		out = append(out, madeTrack{lang: to, cues: apply(src.cues, units, lines, s.Layout)})
+		cues := apply(src.cues, units, lines, s.Layout)
+		if h := src.heard[to]; len(h) > 0 {
+			// A part that was in this language is taken as it was heard,
+			// not translated there and back (a German song in an English film).
+			cues = subtitle.Merge(subtitle.Without(cues, h), h, s.Layout)
+		}
+		out = append(out, madeTrack{lang: to, cues: cues})
 	}
 	return out, nil
+}
+
+// translateOther translates the parts in another language than the
+// track's (an English song in a German film) into the track's language,
+// with their times. Sung words come with long pauses, so these parts are
+// laid out as in the music mode. Without the translator they stay as they
+// were heard, and note says so.
+func (r *Runner) translateOther(ctx context.Context, s Settings, out *engine.Result, cues []subtitle.Cue, to string, emit func(Event)) (_ []subtitle.Cue, heard map[string][]subtitle.Cue, note string, _ error) {
+	own := *out
+	own.Segments = nil
+	others := map[string]*engine.Result{}
+	from := ""
+	for _, seg := range out.Segments {
+		if seg.Lang == "" || seg.Lang == to {
+			own.Segments = append(own.Segments, seg)
+			continue
+		}
+		if others[seg.Lang] == nil {
+			o := *out
+			o.Segments = nil
+			others[seg.Lang] = &o
+		}
+		others[seg.Lang].Segments = append(others[seg.Lang].Segments, seg)
+		from = seg.Lang
+	}
+	if len(others) == 0 {
+		return cues, nil, "", nil
+	}
+	music := s
+	music.ForMusic()
+	heard = map[string][]subtitle.Cue{}
+	var part []subtitle.Cue
+	for l, o := range others {
+		heard[l] = s.Cleaner.Filter(subtitle.Build(o, music.Layout))
+		part = subtitle.Merge(part, heard[l], s.Layout)
+	}
+	if len(part) == 0 {
+		return cues, nil, "", nil
+	}
+	if len(others) > 1 {
+		from = "other languages"
+	} else {
+		from = lang.Name(from, false)
+	}
+	cues = s.Cleaner.Filter(subtitle.Build(&own, s.Layout))
+	text := fmt.Sprintf("Translating the parts in %s into %s", from, lang.Name(to, false))
+	emit(Event{Stage: StageTranslate, Lang: to, Text: text})
+	exe, model, err := r.RT.Translator(ctx)
+	if err == nil {
+		tr := &engine.Translator{Path: exe, Model: model, Threads: r.Threads, NoGPU: r.NoGPU, Log: logWriter{r.Log}}
+		units := subtitle.Units(part)
+		texts := make([]string, len(units))
+		for i, u := range units {
+			texts[i] = u.Text
+		}
+		var lines []string
+		if lines, err = tr.Translate(ctx, to, texts, func(done int) {
+			emit(Event{Stage: StageTranslate, Lang: to, Percent: float64(done) * 100 / float64(len(texts)), Text: text})
+		}); err == nil {
+			r.Log.Info("translated parts in another language", "from", from, "to", to, "subtitles", len(part))
+			part = subtitle.ApplyTranslationsKeepTimes(part, units, lines, s.Layout)
+		}
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, "", ctx.Err()
+		}
+		r.Log.Warn("parts in another language are not translated", "err", err)
+		note = fmt.Sprintf("%d subtitles in %s are not translated (%v)", len(part), from, err)
+	}
+	return subtitle.Merge(cues, part, s.Layout), heard, note, nil
 }
 
 func transcribeText(ordinal int, l string) string {

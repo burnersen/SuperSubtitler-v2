@@ -63,7 +63,7 @@ func loadCleaner(paths appPaths, out *output, logger *slog.Logger) subtitle.Clea
 func jobSettings(cfg config, cleaner subtitle.Cleaner) job.Settings {
 	return job.Settings{
 		Model: cfg.Model, Channel: -1, MP4: cfg.Container == "mp4", SRTOnly: cfg.SRTOnly, Keep: media.ParseKeep(cfg.KeepSubtitles), TranslateTo: splitList(cfg.TranslateTo), OutDir: cfg.OutputFolder,
-		Silence: cfg.SilenceFilter, VADThreshold: cfg.SilenceThold, VADPadMS: cfg.SilencePadMs,
+		Silence: cfg.SilenceFilter, VADThreshold: cfg.SilenceThold, VADPadMS: cfg.SilencePadMs, Other: cfg.OtherLanguages,
 		Beam: cfg.BeamSize, Prompt: cfg.Prompt, Cleaner: cleaner,
 		Layout: subtitle.Layout{MaxCharsPerLine: cfg.MaxCharsPerLine, MaxLines: cfg.MaxLines, MaxCPS: cfg.MaxCPS,
 			MinDurMs: cfg.MinDurMs, MaxDurMs: cfg.MaxDurMs, MinGapMs: cfg.MinGapMs, GapSplitMs: cfg.GapSplitMs},

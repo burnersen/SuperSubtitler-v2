@@ -67,3 +67,12 @@ func TestTimesAreWrittenAsRead(t *testing.T) {
 		}
 	}
 }
+
+func TestASongIsMergedIntoTheSpeech(t *testing.T) {
+	speech := []Cue{{Start: 1, End: 4, Lines: []string{"Hallo."}}, {Start: 20, End: 22, Lines: []string{"Tschüss."}}}
+	song := []Cue{{Start: 3.5, End: 9, Lines: []string{"Oh, Danny Junge"}}}
+	got := Merge(speech, song, DefaultLayout())
+	if len(got) != 3 || got[1].Lines[0] != "Oh, Danny Junge" || got[0].End >= got[1].Start || got[2].Start != 20 {
+		t.Errorf("merged %v", got)
+	}
+}

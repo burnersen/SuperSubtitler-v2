@@ -33,6 +33,7 @@ type config struct {
 	SilenceFilter   bool
 	SilenceThold    float64
 	SilencePadMs    int
+	OtherLanguages  bool
 	BeamSize        int
 	Prompt          string
 	MaxCharsPerLine int
@@ -130,6 +131,9 @@ var settings = []setting{
 	{key: "silencePadMs", label: "Sound around speech (ms)", def: "200", group: "speech",
 		comment: "Milliseconds of sound kept before and after speech (0 to 2000).",
 		apply:   func(c *config, v string) (err error) { c.SilencePadMs, err = parseIntRange(v, 0, 2000); return err }},
+	{key: "otherLanguages", label: "Other languages", def: "true", group: "speech",
+		comment: "Other languages: a part in another language (an English song in a German film) is written down in its language and translated into the track's language (true or false).",
+		apply:   func(c *config, v string) (err error) { c.OtherLanguages, err = parseBool(v); return err }},
 	{key: "beamSize", label: "Guesses per word", def: "5", group: "speech",
 		comment: "How many guesses the engine weighs per word (1 to 10; more is a little better and slower).",
 		apply:   func(c *config, v string) (err error) { c.BeamSize, err = parseIntRange(v, 1, 10); return err }},
@@ -528,6 +532,8 @@ func settingValue(c config, key string) string {
 		return strconv.FormatFloat(c.SilenceThold, 'g', -1, 64)
 	case "silencePadMs":
 		return strconv.Itoa(c.SilencePadMs)
+	case "otherLanguages":
+		return strconv.FormatBool(c.OtherLanguages)
 	case "beamSize":
 		return strconv.Itoa(c.BeamSize)
 	case "prompt":
