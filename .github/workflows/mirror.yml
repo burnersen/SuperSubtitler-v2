@@ -1,0 +1,63 @@
+# SuperSubtitler-v2 (https://github.com/burnersen/SuperSubtitler-v2)
+# Copyright (C) 2026 burnersen
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# Fills the own mirror (release "runtime" of this repo) with FFmpeg and the
+# speech models of internal/runtime/runtime.json (kit 08 S4), so a renamed or
+# deleted original never breaks an install. The engine has its own workflow
+# (engine.yml), because it is built here.
+#
+#   Actions > Mirror > Run workflow
+#
+# Every file is loaded from its original address (the last of its urls),
+# checked against the pinned size and SHA-256, and only then uploaded. The
+# mirror is a pre-release that never becomes "latest". Running it again
+# replaces the files with the same ones.
+name: Mirror
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mirror
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: load, check and mirror
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          rj=internal/runtime/runtime.json
+          if ! gh release view runtime -R "$REPO" >/dev/null 2>&1; then
+            gh release create runtime -R "$REPO" --target "$GITHUB_SHA" --title "Runtime files (mirror)" \
+              --notes "The files SuperSubtitler-v2 downloads: engine, FFmpeg and models, each checked by size and SHA-256 (internal/runtime/runtime.json). Not a program release." \
+              --prerelease --latest=false
+          fi
+          echo "| File | Size | SHA-256 | Source |" > summary.md
+          echo "|---|---|---|---|" >> summary.md
+          # One file at a time: the models are large and the runner's disk is not.
+          jq -c '[.ffmpeg.builds[], .models[]][]' "$rj" | while read -r entry; do
+            file=$(jq -r .file <<<"$entry"); size=$(jq -r .size <<<"$entry"); sha=$(jq -r .sha256 <<<"$entry")
+            url=$(jq -r '.urls[-1]' <<<"$entry"); src=$(jq -r '.source // .build' <<<"$entry")
+            if gh release view runtime -R "$REPO" --json assets --jq '.assets[] | "\(.name) \(.size)"' | grep -qx "$file $size"; then
+              echo "$file is in the mirror already."
+            else
+              curl -fsSL --retry 3 -o "$file" "$url"
+              got_size=$(stat -c %s "$file"); got_sha=$(sha256sum "$file" | cut -d' ' -f1)
+              if [ "$got_size" != "$size" ] || [ "$got_sha" != "$sha" ]; then
+                echo "::error::$file: size $got_size and SHA-256 $got_sha, pinned $size and $sha"; exit 1
+              fi
+              gh release upload runtime -R "$REPO" "$file" --clobber
+              rm -f "$file"
+            fi
+            echo "| \`$file\` | $size | \`$sha\` | $src |" >> summary.md
+          done
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
