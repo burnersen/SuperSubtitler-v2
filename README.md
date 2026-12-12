@@ -37,7 +37,7 @@ $f = "$env:TEMP\SuperSubtitler-v2.exe"; $a = if ($env:PROCESSOR_ARCHITECTURE -eq
 - **Remove:** `supersubtitler-v2 uninstall` (Windows: `& "$env:LOCALAPPDATA\Programs\SuperSubtitler-v2\SuperSubtitler-v2.exe" uninstall`).
 - **Without a terminal:** download the file for your computer from the [latest release](https://github.com/burnersen/SuperSubtitler-v2/releases/latest) and start it (Windows: double click). It works right there, installing is optional.
 
-The first start downloads the speech engine, FFmpeg and a speech model once (about 750 MB), from the tested copies in this repository. After that it works without the internet.
+The first start downloads the speech engine, FFmpeg and a speech model once (about 1 GB), from the tested copies in this repository. After that it works without the internet.
 
 ## 🎬 Use it
 
@@ -114,8 +114,8 @@ SuperSubtitler-v2 uninstall           out again (settings and models stay)
 
 | Setting | Model | Size | |
 |---|---|---|---|
-| `fast` | whisper small | 190 MB | quick, good for clear speech |
-| `balanced` | whisper large-v3-turbo | 574 MB | the default: nearly as good as the best, much faster |
+| `fast` | whisper small | 260 MB | quick, good for clear speech |
+| `balanced` | whisper large-v3-turbo | 870 MB | the default: nearly as good as the best, much faster |
 | `best` | whisper large-v3 | 1.1 GB | the most accurate; also the one that translates into English |
 
 Every file the program downloads (engine, FFmpeg, models) is pinned in [`internal/runtime/runtime.json`](internal/runtime/runtime.json) with its size and SHA-256 and comes from the release [`runtime`](https://github.com/burnersen/SuperSubtitler-v2/releases/tag/runtime) of this repository first, from its original source second. You can also put the files into `runtime/downloads` yourself (offline computers). With `newestFiles=true` it takes the newest versions from their original sources instead.
@@ -127,7 +127,7 @@ The page has every setting under **Settings**. They are kept in a settings file,
 | Setting | Default | Meaning |
 |---|---|---|
 | `uiLanguage` | `auto` | Language of the web page and messages: auto (the system's), en or de. |
-| `model` | `balanced` | Speech model: fast (small, 190 MB), balanced (large-v3-turbo, 574 MB) or best (large-v3, 1.1 GB, also translates into English). Or the path of an own ggml model file. |
+| `model` | `balanced` | Speech model: fast (small, 260 MB), balanced (large-v3-turbo, 870 MB) or best (large-v3, 1.1 GB, also translates into English). Or the path of an own ggml model file. |
 | `gpu` | `true` | Use a graphics card when there is one (any card with a Vulkan driver: NVIDIA, AMD, Intel). false: the processor only. |
 | `threads` | `0` | Processor cores for the speech engine (0 = all of them, 1 to 256). |
 | `container` | `mkv` | The video with subtitles: mkv (keeps every track) or mp4 (plays on more TVs and phones; becomes mkv when a track does not fit, with the reason). |

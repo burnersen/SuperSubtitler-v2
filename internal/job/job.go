@@ -405,7 +405,7 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 		emit(Event{Stage: StageTranscribe, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Lang: p.lang, Text: transcribeText(p.ordinal, p.lang)})
 		out, err := eng.Transcribe(ctx, raw, engine.Options{
 			Model: model, Language: p.lang, Translate: s.Translate, VADModel: vad,
-			VADThreshold: s.VADThreshold, VADPadMS: s.VADPadMS, Beam: s.Beam, Prompt: s.Prompt,
+			VADThreshold: s.VADThreshold, VADPadMS: s.VADPadMS, Beam: s.Beam, Prompt: promptFor(s.Prompt, p.lang, s.Translate),
 		}, func(pc int) {
 			emit(Event{Stage: StageTranscribe, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Lang: p.lang, Percent: float64(pc), Text: transcribeText(p.ordinal, p.lang)})
 		})
@@ -564,4 +564,32 @@ func (w logWriter) Write(p []byte) (int, error) {
 		w.l.Debug("engine", "line", strings.TrimRight(string(p), "\n"))
 	}
 	return len(p), nil
+}
+
+// startPrompts are short sentences with punctuation. Given to the engine as
+// the text "before" the film, they keep it writing sentences with commas
+// and full stops: without them, whisper.cpp with large-v3-turbo sometimes
+// writes long stretches without any punctuation, and the subtitles cannot
+// be split at sentences any more (SuperSubtitler-v2 0.1.3).
+var startPrompts = map[string]string{
+	"en": "Hello, welcome. How are you? I'm fine, thanks.",
+	"de": "Hallo, willkommen. Wie geht es dir? Gut, danke.",
+	"fr": "Bonjour, bienvenue. Comment allez-vous ? Très bien, merci.",
+	"es": "Hola, bienvenidos. ¿Cómo estás? Muy bien, gracias.",
+	"it": "Ciao, benvenuti. Come stai? Bene, grazie.",
+	"nl": "Hallo, welkom. Hoe gaat het? Goed, dank je.",
+	"pt": "Olá, bem-vindos. Como vai? Bem, obrigado.",
+	"pl": "Cześć, witamy. Jak się masz? Dobrze, dziękuję.",
+}
+
+// promptFor is the user's prompt, or else the start sentence of the
+// language that is written down.
+func promptFor(user, language string, translate bool) string {
+	if user != "" {
+		return user
+	}
+	if translate {
+		return startPrompts["en"]
+	}
+	return startPrompts[language]
 }

@@ -82,7 +82,7 @@ var settings = []setting{
 		comment: "Language of the web page and messages: auto (the system's), en or de.",
 		apply:   func(c *config, v string) (err error) { c.UILanguage, err = choice(v, "auto", "en", "de"); return err }},
 	{key: "model", label: "Speech model", def: "balanced", group: "general", choices: []string{"fast", "balanced", "best"},
-		comment: "Speech model: fast (small, 190 MB), balanced (large-v3-turbo, 574 MB) or best (large-v3, 1.1 GB, also translates into English). Or the path of an own ggml model file.",
+		comment: "Speech model: fast (small, 260 MB), balanced (large-v3-turbo, 870 MB) or best (large-v3, 1.1 GB, also translates into English). Or the path of an own ggml model file.",
 		apply: func(c *config, v string) error {
 			if strings.ContainsAny(v, `/\`) || strings.HasSuffix(v, ".bin") {
 				c.Model = v

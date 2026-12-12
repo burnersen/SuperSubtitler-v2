@@ -13,7 +13,7 @@ const Settings = (() => {
   // Names of the values of a choice, for people.
   const CHOICES = {
     auto: "Like the system", en: "English", de: "Deutsch",
-    fast: "fast (small, 190 MB)", balanced: "balanced (large-v3-turbo, 574 MB)", best: "best (large-v3, 1.1 GB, translates)",
+    fast: "fast (small, 260 MB)", balanced: "balanced (large-v3-turbo, 870 MB)", best: "best (large-v3, 1.1 GB, translates)",
     mkv: "MKV (keeps every track)", mp4: "MP4 (plays everywhere)",
   };
 
