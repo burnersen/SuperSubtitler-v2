@@ -113,3 +113,13 @@ func requireJSON(next http.HandlerFunc) http.HandlerFunc {
 		next(w, r)
 	}
 }
+
+// newWebGuardKey is newWebGuard with a key handed over by the version
+// before an update, so the open browser tab keeps working. A key that is
+// not 64 hex characters is ignored and a new one made.
+func newWebGuardKey(name string, port int, key string) (*webGuard, error) {
+	if b, err := hex.DecodeString(key); err == nil && len(b) == guardKeyBytes {
+		return &webGuard{port: port, key: key, cookie: fmt.Sprintf("%s_%d", name, port)}, nil
+	}
+	return newWebGuard(name, port)
+}

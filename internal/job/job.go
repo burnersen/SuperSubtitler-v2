@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -106,6 +107,18 @@ func Takes(path string) bool {
 		}
 	}
 	return false
+}
+
+// IsResult tells a video this program wrote (name.subbed.ext): it is
+// never worked on again, but the folder browser shows it greyed out, so
+// a folder full of them does not look empty.
+func IsResult(path string) bool {
+	base := strings.ToLower(filepath.Base(path))
+	if !strings.Contains(base, ".subbed.") || strings.HasPrefix(base, ".") {
+		return false
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	return slices.Contains(VideoExt, ext) || slices.Contains(AudioExt, ext)
 }
 
 // TrackInfo describes one audio track for a choice on the page.

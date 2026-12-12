@@ -36,11 +36,19 @@ const Browse = (() => {
       count.textContent = chosen.size === 0 ? T("Nothing chosen yet") : T("{n} chosen", { n: chosen.size });
       start.disabled = chosen.size === 0;
       const one = chosen.size === 1 && ![...chosen.keys()][0].endsWith("/") && current && current.files.some((f) => chosen.has(f.path));
+      if (looking) return;
       tracksBtn.disabled = !one;
       if (!one) { tracks = null; tracksBox.replaceChildren(); }
     }
 
     function entry(e, isDir) {
+      if (e.made) {
+        // A video this program wrote: shown so the folder does not look empty, never chosen.
+        return h("div", { class: "entry made", title: T("Made by SuperSubtitler-v2, it is not worked on again.") },
+          h("span", { class: "nobox" }), icon("check"), h("span", { class: "name", text: e.name }),
+          h("span", { class: "badge", text: T("already has subtitles") }),
+          h("span", { class: "size", text: UI.size(e.size || 0) }));
+      }
       const box = h("input", { type: "checkbox", checked: chosen.has(e.path) || undefined, "aria-label": e.name });
       const row = h("div", { class: "entry" + (chosen.has(e.path) ? " on" : "") }, box, icon(isDir ? "folder" : (/\.(mp3|m4a|wav|flac|aac|ogg|opus|m4b|wma|mka)$/i.test(e.name) ? "music" : "film")),
         h("span", { class: "name", text: e.name }),
@@ -87,16 +95,48 @@ const Browse = (() => {
     const allFiles = h("button", { type: "button", class: "link", text: T("All videos here") });
     allFiles.addEventListener("click", () => {
       if (!current) return;
-      current.files.forEach((f) => chosen.set(f.path, f.name));
+      current.files.filter((f) => !f.made).forEach((f) => chosen.set(f.path, f.name));
       go(current.path);
     });
 
+    let looking = null; // the AbortController while tracks are listened to
     tracksBtn.addEventListener("click", async () => {
       const path = [...chosen.keys()][0];
-      tracksBox.replaceChildren(h("p", { class: "muted" }, h("span", { class: "spinner" }), " ", T("Listening to every audio track …")));
+      const what = h("span", { text: T("Listening to every audio track …") });
+      const stop = h("button", { type: "button", class: "ghost", text: T("Stop") });
+      tracksBox.replaceChildren(h("div", { class: "row looking" }, h("span", { class: "spinner" }), what, stop));
       tracksBtn.disabled = true;
+      const ctl = new AbortController();
+      looking = ctl;
+      stop.addEventListener("click", () => ctl.abort());
+      const started = Date.now();
+      // How far it is: the program says which track it listens to.
+      const poll = setInterval(async () => {
+        let st;
+        try { st = await get("/api/analyse/state"); } catch (err) { return; }
+        if (ctl.signal.aborted || !st.running) return;
+        const secs = UI.duration((Date.now() - started) / 1000);
+        let text = st.tracks ? T("Listening to track {n} of {m} …", { n: st.track || 1, m: st.tracks }) : T("Getting the speech engine ready …");
+        if (!st.tracks) {
+          // The first time the engine or the model may still be downloading.
+          const all = await get("/api/state").catch(() => null);
+          const dl = all && all.download;
+          if (dl && dl.what) text = T("Downloading {what}", { what: T(dl.what) }) + (dl.total > 0 ? " " + Math.round((dl.done * 100) / dl.total) + " %" : "");
+        }
+        if (!ctl.signal.aborted) what.textContent = text + " (" + secs + ")";
+      }, 1000);
       let plan;
-      try { plan = await post("/api/analyse", { path, model: modelSel.value }); } catch (err) { tracksBox.replaceChildren(errorBox(err)); tracksBtn.disabled = false; return; }
+      try {
+        plan = await post("/api/analyse", { path, model: modelSel.value }, ctl.signal);
+      } catch (err) {
+        clearInterval(poll);
+        looking = null;
+        tracksBox.replaceChildren(ctl.signal.aborted ? h("p", { class: "muted", text: T("Stopped. The tracks are chosen by themselves when the video is worked on.") }) : errorBox(err));
+        tracksBtn.disabled = false;
+        return;
+      }
+      clearInterval(poll);
+      looking = null;
       tracksBtn.disabled = false;
       tracks = plan.tracks.filter((t) => t.suggested).map((t) => t.ordinal);
       const list = h("ul", { class: "tracks" });
@@ -142,7 +182,7 @@ const Browse = (() => {
         h("label", { class: "check" }, force, h("span", {}, T("Again, even when subtitles are there"))),
         h("div", { class: "row" }, tracksBtn), tracksBox),
       h("div", { class: "dialog-buttons" }, h("button", { type: "button", class: "ghost", text: T("Cancel"), onclick: closeDialog }), start),
-    ], { wide: true });
+    ], { wide: true, onClose: () => { if (looking) looking.abort(); } });
     showCount();
     go(lastDir);
   }

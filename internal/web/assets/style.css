@@ -352,3 +352,17 @@ button.chip:hover { border-color: var(--navy); }
 .setting .default { font-weight: 400; }
 .settings-body { max-height: min(56vh, 560px); overflow: auto; padding-right: 4px; }
 .setting .hint, .options .hint, .tracks .hint { font-weight: 400; }
+
+/* Videos this program wrote (.subbed.): shown, greyed, never chosen. */
+.files .entry.made { cursor: default; opacity: .55; }
+.files .entry.made:hover { background: transparent; }
+.files .entry.made .icon { color: var(--muted); }
+.files .entry .nobox { width: 16px; height: 16px; flex: none; }
+
+/* Running work with its Stop button. */
+.row.looking { gap: 10px; align-items: center; }
+.row.looking > span:nth-child(2) { flex: 1; }
+
+/* A new version: a small dot on the Update button. */
+#btn-update { position: relative; }
+.dot-new { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--navy); }

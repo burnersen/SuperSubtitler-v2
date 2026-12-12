@@ -38,6 +38,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -77,6 +78,10 @@ func main() {
 	os.Exit(code)
 }
 
+// afterUpdate is the process of the version before, when this one was
+// started by the update (selfupdate.go); serve waits for it to end.
+var afterUpdate int
+
 // noWait is -nowait: set by run, read by main.
 var noWait bool
 
@@ -107,6 +112,10 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	// of a stack trace and an exit code instead of a crash.
 	defer catchCrash(out, &logger, &code)
 
+	if pid, ok := afterUpdatePID(args); ok {
+		afterUpdate = pid
+	}
+	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return strings.HasPrefix(a, afterUpdateFlag) })
 	opts, err := parseFlags(args, stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return exitOK

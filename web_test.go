@@ -7,6 +7,9 @@ package main
 import (
 	"context"
 	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -224,6 +227,25 @@ func TestBrowseShowsFoldersAndVideosOnly(t *testing.T) {
 	}
 }
 
+func TestBrowseShowsMadeVideosGreyedOut(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"Film.subbed.mp4", "Film.part.mkv", "Film.subbed.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := browse(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l.Files) != 1 || l.Files[0].Name != "Film.subbed.mp4" || !l.Files[0].Made || l.Files[0].Done {
+		t.Fatalf("%+v", l.Files)
+	}
+	if got := walkMedia(dir); len(got) != 0 {
+		t.Fatalf("a made video must never be worked on again: %+v", got)
+	}
+}
+
 func TestWalkMediaFollowsLinkedFolders(t *testing.T) {
 	base := t.TempDir()
 	real := filepath.Join(base, "real", "Season 1")
@@ -260,5 +282,40 @@ func TestTypedPathsAreTidied(t *testing.T) {
 		if got := cleanTypedPath(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestAnOlderRunningVersionIsReplaced(t *testing.T) {
+	for _, tc := range []struct {
+		name, version, jobs string
+		want                bool
+	}{
+		{"older and idle", "0.0.1", `[]`, true},
+		{"older but working", "0.0.1", `[{"state":"running"}]`, false},
+		{"same version", version, `[]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			quit := make(chan struct{}, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("t") != "k" {
+					http.Error(w, "no", http.StatusForbidden)
+					return
+				}
+				switch r.URL.Path {
+				case "/api/info":
+					_, _ = w.Write([]byte(`{"version":"` + tc.version + `"}`)) // ignore: test server
+				case "/api/state":
+					_, _ = w.Write([]byte(`{"jobs":` + tc.jobs + `}`)) // ignore: test server
+				case "/api/quit":
+					quit <- struct{}{}
+				}
+			}))
+			go func() { <-quit; srv.Listener.Close() }()
+			defer srv.Close()
+			key, got := replaceOlder(srv.URL+"/?t=k", slog.New(slog.DiscardHandler))
+			if got != tc.want || (got && key != "k") {
+				t.Fatalf("replaced %v, key %q", got, key)
+			}
+		})
 	}
 }

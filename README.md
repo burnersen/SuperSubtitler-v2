@@ -33,7 +33,7 @@ F=linux-$( [ "$(uname -m)" = aarch64 ] && echo aarch64 || echo x86_64 ); curl -f
 $f = "$env:TEMP\SuperSubtitler-v2.exe"; $a = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { '-arm64' } else { '' }; Invoke-WebRequest "https://github.com/burnersen/SuperSubtitler-v2/releases/latest/download/SuperSubtitler-v2$a.exe" -OutFile $f; & $f install
 ```
 
-- **Update:** run the same line again. Your settings stay.
+- **Update:** one click on **Update** in the page (from 0.1.4 on), or run the same line again. Your settings stay. A copy of an older version that still runs is ended by itself at the next start, as long as it is not working on videos.
 - **Remove:** `supersubtitler-v2 uninstall` (Windows: `& "$env:LOCALAPPDATA\Programs\SuperSubtitler-v2\SuperSubtitler-v2.exe" uninstall`).
 - **Without a terminal:** download the file for your computer from the [latest release](https://github.com/burnersen/SuperSubtitler-v2/releases/latest) and start it (Windows: double click). It works right there, installing is optional.
 
@@ -67,7 +67,7 @@ The first start downloads the speech engine, FFmpeg and a speech model once (abo
 
 ## 🖥️ The page
 
-Start the program and its page opens in your browser: a queue with the progress of every video, a folder browser of this computer, the choice of audio tracks, every setting with its explanation, in German or English. Under **Appearance** you choose the size of the page, light, dark or black, an accent colour and the corners.
+Start the program and its page opens in your browser: a queue with the progress of every video, a folder browser of this computer, the choice of audio tracks, every setting with its explanation, in German or English. Everything that runs can be stopped and shows what it does right now: listening to the audio tracks, downloads, videos in the queue. Videos this program made (`name.subbed.mkv`) are shown greyed out with "already has subtitles" and are never worked on again. Under **Appearance** you choose the size of the page, light, dark or black, an accent colour and the corners.
 
 The page listens on `127.0.0.1` only, never on the network, and only the browser tab the program opened may use it.
 

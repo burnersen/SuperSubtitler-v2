@@ -12,6 +12,8 @@ const App = (() => {
   let info = null;
   let timer = 0;
   let last = null;
+  const stopping = new Set(); // jobs whose Stop was pressed: the button says so until they end
+  let setupStopping = false;
 
   const STAGES = {
     prepare: "Getting the speech engine ready",
@@ -47,15 +49,19 @@ const App = (() => {
     const ico = j.state === "done" || j.state === "skipped" ? "check" : j.state === "failed" ? "x" : j.state === "running" ? "wave" : (audio ? "music" : "film");
     const buttons = h("div", { class: "job-buttons" });
     if (j.state === "waiting" || j.state === "running") {
-      buttons.append(h("button", { type: "button", class: "ghost", text: j.state === "running" ? T("Stop") : T("Remove"),
-        onclick: () => post("/api/jobs/cancel", { id: j.id }).then(refresh) }));
+      const halting = stopping.has(j.id);
+      buttons.append(h("button", { type: "button", class: "ghost", disabled: halting, text: halting ? T("Stopping …") : j.state === "running" ? T("Stop") : T("Remove"),
+        onclick: () => { stopping.add(j.id); post("/api/jobs/cancel", { id: j.id }).then(refresh); } }));
     } else {
       buttons.append(h("button", { type: "button", class: "ghost", text: T("Do again"), onclick: () => post("/api/jobs/retry", { id: j.id }).then(refresh) }));
     }
     const line = h("div", { class: "job-line" }, badge(j.state));
     if (j.watched) line.append(h("span", { class: "badge", text: T("watched folder") }));
     if (j.opts && j.opts.translate) line.append(h("span", { class: "badge", text: T("in English") }));
-    if (j.state === "running") line.append(h("span", { class: "muted", text: stageText(j, dl) }));
+    if (j.state === "running") {
+      line.append(h("span", { class: "muted", text: stageText(j, dl) }));
+      if (j.started) line.append(h("span", { class: "muted", text: T("for {t}", { t: UI.duration((Date.now() - Date.parse(j.started)) / 1000) }) }));
+    }
     if (j.state === "done" && j.started && j.ended) line.append(h("span", { class: "muted", text: T("in {t}", { t: UI.duration((Date.parse(j.ended) - Date.parse(j.started)) / 1000) }) }));
 
     const li = h("li", { class: "card job " + j.state },
@@ -90,9 +96,21 @@ const App = (() => {
         { what: s.missing.names.map((n) => T(n)).join(", "), size: UI.size(s.missing.bytes) });
     }
     const dl = s.download;
-    el("download").hidden = !(dl && dl.what);
+    el("download").hidden = !(dl && dl.what) && !s.setup.running;
+    // Stop: the "download now" of the page stops here, a video stops at its own button.
+    if (!s.setup.running) setupStopping = false;
+    el("btn-setup-stop").hidden = !s.setup.running;
+    el("btn-setup-stop").disabled = setupStopping;
+    el("btn-setup-stop").textContent = setupStopping ? T("Stopping …") : T("Stop");
+    if (s.setup.running && !(dl && dl.what)) {
+      el("download-what").textContent = T("Checking the files of the speech engine …");
+      el("download-size").textContent = "";
+      el("download-fill").style.setProperty("width", "2%");
+    }
     if (dl && dl.what) {
-      el("download-what").textContent = T("Downloading {what}", { what: T(dl.what) });
+      el("download-what").textContent = dl.total > 0 && dl.done >= dl.total
+        ? T("Unpacking {what} …", { what: T(dl.what) })
+        : T("Downloading {what}", { what: T(dl.what) });
       el("download-size").textContent = dl.total > 0 ? UI.size(dl.done) + " / " + UI.size(dl.total) : UI.size(dl.done);
       el("download-fill").style.setProperty("width", (dl.total > 0 ? (dl.done * 100) / dl.total : 30).toFixed(1) + "%");
     }
@@ -112,6 +130,7 @@ const App = (() => {
     el("queue").hidden = s.jobs.length === 0;
     const order = { running: 0, waiting: 1 };
     const jobs = [...s.jobs].sort((a, b) => ((order[a.state] ?? 2) - (order[b.state] ?? 2)) || (order[a.state] !== undefined ? a.id - b.id : b.id - a.id));
+    for (const id of stopping) if (!s.jobs.some((j) => j.id === id && (j.state === "running" || j.state === "waiting"))) stopping.delete(id);
     el("jobs").replaceChildren(...jobs.map((j) => jobItem(j, dl)));
     el("btn-clear").hidden = !s.jobs.some((j) => !["running", "waiting"].includes(j.state));
 
@@ -144,6 +163,9 @@ const App = (() => {
     el("btn-look").addEventListener("click", Look.open);
     el("watch-chip").addEventListener("click", Settings.open);
     el("btn-clear").addEventListener("click", () => post("/api/jobs/clear").then(refresh));
+    el("btn-setup-stop").addEventListener("click", () => (setupStopping = true) && post("/api/setup/cancel").then(refresh).catch((err) => toast(T(err.msg), true)));
+    el("btn-update").addEventListener("click", () => Update.open(info));
+    Update.check();
     el("btn-setup").addEventListener("click", () => post("/api/setup").then(refresh).catch((err) => toast(T(err.msg), true)));
     el("btn-quit").addEventListener("click", async () => {
       const busy = last && last.jobs.some((j) => j.state === "running" || j.state === "waiting");

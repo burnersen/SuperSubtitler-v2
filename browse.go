@@ -25,6 +25,7 @@ type browseEntry struct {
 	Path string `json:"path"`
 	Size int64  `json:"size,omitempty"`
 	Done bool   `json:"done,omitempty"` // has subtitles already
+	Made bool   `json:"made,omitempty"` // made by this program (.subbed.): shown, not chosen
 }
 
 type browseList struct {
@@ -98,12 +99,17 @@ func browse(dir, outDir string) (browseList, error) {
 			l.Dirs = append(l.Dirs, browseEntry{Name: e.Name(), Path: p})
 			continue
 		}
-		if !job.Takes(p) {
+		made := job.IsResult(p)
+		if !made && !job.Takes(p) {
 			continue
 		}
 		var size int64
-		if fi, err := e.Info(); err == nil {
+		if fi, err := os.Stat(p); err == nil { // Stat: a linked video shows its own size
 			size = fi.Size()
+		}
+		if made {
+			l.Files = append(l.Files, browseEntry{Name: e.Name(), Path: p, Size: size, Made: true})
+			continue
 		}
 		l.Files = append(l.Files, browseEntry{Name: e.Name(), Path: p, Size: size, Done: job.HasResults(p, outDir)})
 	}

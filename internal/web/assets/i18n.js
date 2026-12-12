@@ -193,11 +193,47 @@ const I18N = (() => {
     "speech engine": "Sprach-Engine",
     "Check that it is there and that you may read it.": "Prüf, ob es ihn gibt und ob du ihn lesen darfst.",
     "A drive of another program (CryptBridge-v2, rclone, sshfs) can only be read by the user who connected it, not even by root. Start SuperSubtitler-v2 as that user.": "Ein Laufwerk eines anderen Programms (CryptBridge-v2, rclone, sshfs) kann nur der Benutzer lesen, der es verbunden hat, nicht mal root. Starte SuperSubtitler-v2 als dieser Benutzer.",
+    "for {t}": "seit {t}",
+    "Stopping …": "Halte an …",
+    "Unpacking {what} …": "Entpacke {what} …",
+    "Checking the files of the speech engine …": "Prüfe die Dateien der Sprach-Engine …",
+    "Made by SuperSubtitler-v2, it is not worked on again.": "Von SuperSubtitler-v2 gemacht, wird nicht nochmal bearbeitet.",
+    "already has subtitles": "hat schon Untertitel",
+    "Listening to track {n} of {m} …": "Höre Spur {n} von {m} an …",
+    "Getting the speech engine ready …": "Mache die Sprach-Engine bereit …",
+    "Stopped. The tracks are chosen by themselves when the video is worked on.": "Angehalten. Die Spuren werden beim Bearbeiten von selbst gewählt.",
+    "Stopped.": "Angehalten.",
+    "Update": "Update",
+    "Version {new} is available (you have {cur}).": "Version {new} ist da (du hast {cur}).",
+    "This is a version built by hand; it is not updated.": "Das ist eine selbst gebaute Version, sie wird nicht aktualisiert.",
+    "You have the newest version ({v}).": "Du hast die neueste Version ({v}).",
+    "Looking for the newest version …": "Suche die neueste Version …",
+    "Looking for the newest version": "Suche die neueste Version",
+    "Close": "Schließen",
+    "What is new (release notes)": "Was ist neu (Release Notes)",
+    "The new version is downloaded, checked and started by itself. The page loads again when it is there; it takes about a minute.": "Die neue Version wird geladen, geprüft und von selbst gestartet. Die Seite lädt neu, sobald sie da ist, das dauert etwa eine Minute.",
+    "Install version {v}": "Version {v} installieren",
+    "Downloading the new version": "Lade die neue Version",
+    "Checking the new version": "Prüfe die neue Version",
+    "Starting the new version": "Starte die neue Version",
+    "The new version does not answer.": "Die neue Version antwortet nicht.",
+    "Start SuperSubtitler-v2 again from the menu; the new version is installed.": "Starte SuperSubtitler-v2 nochmal aus dem Menü, die neue Version ist installiert.",
+    "GitHub cannot be reached right now": "GitHub ist gerade nicht erreichbar",
+    "Try again in a moment.": "Versuch es gleich nochmal.",
+    "Videos are being worked on": "Es werden gerade Videos bearbeitet",
+    "Update when the queue is done, or stop it first.": "Aktualisiere, wenn die Warteschlange fertig ist, oder halte sie vorher an.",
+    "Your version stays as it is. Try again later.": "Deine Version bleibt, wie sie ist. Versuch es später nochmal.",
+    "The newest release has no file for this computer": "Die neueste Version hat keine Datei für diesen Computer",
+    "Download it from GitHub by hand.": "Lade sie von Hand bei GitHub.",
+    "The checksum of the new version is missing": "Die Prüfsumme der neuen Version fehlt",
+    "Nothing was changed.": "Es wurde nichts geändert.",
+    "The downloaded file is not the one of the release (checksum)": "Die geladene Datei ist nicht die der Version (Prüfsumme)",
+    "Nothing was changed. Try again later.": "Es wurde nichts geändert. Versuch es später nochmal.",
   };
   /* german end */
 
   // Beginnings of texts the program puts together (a name follows).
-  const DE_START = [["speech model ", "Sprachmodell "], ["speech engine ", "Sprach-Engine "]];
+  const DE_START = [["The update did not work: ", "Das Update hat nicht geklappt: "], ["speech model ", "Sprachmodell "], ["speech engine ", "Sprach-Engine "]];
 
   const TABLES = { de: DE };
   let current = LANGS.includes(document.documentElement.lang) ? document.documentElement.lang : "en";

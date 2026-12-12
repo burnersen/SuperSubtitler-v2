@@ -38,13 +38,25 @@ type webServer struct {
 	logger *slog.Logger
 	q      *queue
 	quit   context.CancelFunc
+	key    string // of the page, handed to the version after an update
+	upd    updater
 
-	mu      sync.Mutex
-	cfg     config
-	rt      *runtime.Runtime
-	cleaner subtitle.Cleaner
-	dl      downloadState
-	setup   setupState
+	mu        sync.Mutex
+	cfg       config
+	rt        *runtime.Runtime
+	cleaner   subtitle.Cleaner
+	dl        downloadState
+	setup     setupState
+	setupStop context.CancelFunc
+	look      analysisState // the tracks being listened to for the choice
+}
+
+// analysisState: how far "Choose audio tracks" is.
+type analysisState struct {
+	Running bool   `json:"running"`
+	Track   int    `json:"track"`
+	Tracks  int    `json:"tracks"`
+	Stage   string `json:"stage"`
 }
 
 // downloadState is the download that runs right now, for the page.
@@ -61,18 +73,33 @@ type setupState struct {
 }
 
 func serve(ctx context.Context, cfg config, paths appPaths, out *output, logger *slog.Logger, open bool) error {
-	if url, ok := runningPage(paths); ok {
-		out.OK("SuperSubtitler-v2 runs already: " + url)
-		if open && hasDesktop() {
-			if err := openURL(url); err != nil {
-				out.Warn("Cannot open the browser (" + err.Error() + "). Open the address above yourself.")
-			}
+	if afterUpdate > 0 {
+		// The version before ends a moment after it started this one.
+		if err := waitForExit(afterUpdate, 30*time.Second); err != nil {
+			logger.Warn("the version before does not end", "pid", afterUpdate, "err", err)
 		}
-		return nil
+	}
+	handedKey := os.Getenv(keyEnv)
+	_ = os.Unsetenv(keyEnv) // ignore: only for this start, never for programs it starts
+	if url, ok := runningPage(paths); ok {
+		if key, replaced := replaceOlder(url, logger); replaced {
+			out.Info("An older version was running; it was ended, this one takes over.")
+			if handedKey == "" {
+				handedKey = key // the open browser tab keeps working
+			}
+		} else {
+			out.OK("SuperSubtitler-v2 runs already: " + url)
+			if open && hasDesktop() {
+				if err := openURL(url); err != nil {
+					out.Warn("Cannot open the browser (" + err.Error() + "). Open the address above yourself.")
+				}
+			}
+			return nil
+		}
 	}
 	_ = os.RemoveAll(paths.WorkDir()) // ignore: leftovers of an earlier run; recreated per job
 
-	guard, err := newWebGuard("ssv2", cfg.Port)
+	guard, err := newWebGuardKey("ssv2", cfg.Port, handedKey)
 	if err != nil {
 		return err
 	}
@@ -87,7 +114,7 @@ func serve(ctx context.Context, cfg config, paths appPaths, out *output, logger 
 
 	ctx, quit := context.WithCancel(ctx)
 	defer quit()
-	s := &webServer{paths: paths, logger: logger, quit: quit, cfg: cfg}
+	s := &webServer{paths: paths, logger: logger, quit: quit, cfg: cfg, key: guard.key}
 	s.cleaner = loadCleaner(paths, out, logger)
 	if s.rt, err = newRuntime(cfg, paths, s.progress); err != nil {
 		return err
@@ -117,7 +144,7 @@ func serve(ctx context.Context, cfg config, paths appPaths, out *output, logger 
 	out.OK("The web page runs: " + url)
 	if !hasDesktop() {
 		out.Info(fmt.Sprintf("No desktop here (SSH?). From your own computer: ssh -L %d:127.0.0.1:%d <server>, then open the address above there.", cfg.Port, cfg.Port))
-	} else if open {
+	} else if open && afterUpdate == 0 {
 		if err := openURL(url); err != nil {
 			out.Warn("Cannot open the browser (" + err.Error() + "). Open the address above yourself.")
 		}
@@ -156,6 +183,63 @@ func runningPage(paths appPaths) (string, bool) {
 	}
 	resp.Body.Close()
 	return url, resp.StatusCode == http.StatusSeeOther || resp.StatusCode == http.StatusOK
+}
+
+// replaceOlder ends a running copy of another version, so a new install
+// is used at the next start and not the copy still running. A copy that
+// works on videos is left alone (it would lose its work). It gives back
+// the key of the ended copy.
+func replaceOlder(url string, logger *slog.Logger) (string, bool) {
+	base, query, _ := strings.Cut(url, "?")
+	key := strings.TrimPrefix(query, "t=")
+	client := &http.Client{Timeout: 3 * time.Second}
+	var info struct {
+		Version string `json:"version"`
+	}
+	var state struct {
+		Jobs []struct {
+			State string `json:"state"`
+		} `json:"jobs"`
+	}
+	if getJSON(client, base+"api/info?t="+key, &info) != nil || info.Version == version {
+		return "", false
+	}
+	if getJSON(client, base+"api/state?t="+key, &state) != nil {
+		return "", false
+	}
+	for _, j := range state.Jobs {
+		if j.State == "running" || j.State == "waiting" {
+			logger.Info("an older version works on videos; it stays", "version", info.Version)
+			return "", false
+		}
+	}
+	resp, err := client.Post(base+"api/quit?t="+key, "application/json", strings.NewReader("{}"))
+	if err != nil {
+		return "", false
+	}
+	resp.Body.Close()
+	logger.Info("ended the older version", "version", info.Version)
+	for range 50 {
+		time.Sleep(200 * time.Millisecond)
+		c, err := net.DialTimeout("tcp", strings.TrimSuffix(strings.TrimPrefix(base, "http://"), "/"), 200*time.Millisecond)
+		if err != nil {
+			return key, true
+		}
+		c.Close()
+	}
+	return "", false
+}
+
+func getJSON(client *http.Client, url string, v any) error {
+	resp, err := client.Get(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s", resp.Status)
+	}
+	return json.NewDecoder(resp.Body).Decode(v)
 }
 
 func (s *webServer) progress(what string, done, total int64) {
@@ -215,6 +299,25 @@ func (s *webServer) routes() http.Handler {
 	mux.HandleFunc("/api/jobs/retry", requireJSON(s.jobAction(s.q.retry)))
 	mux.HandleFunc("/api/jobs/clear", requireJSON(func(w http.ResponseWriter, r *http.Request) { s.q.clear(); writeJSON(w, map[string]bool{"ok": true}) }))
 	mux.HandleFunc("/api/analyse", requireJSON(s.analyse))
+	mux.HandleFunc("GET /api/analyse/state", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		st := s.look
+		s.mu.Unlock()
+		writeJSON(w, st)
+	})
+	mux.HandleFunc("/api/setup/cancel", requireJSON(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		if s.setupStop != nil {
+			s.setupStop()
+		}
+		s.mu.Unlock()
+		writeJSON(w, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("GET /api/update", s.updateCheck)
+	mux.HandleFunc("GET /api/update/state", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"version": version, "state": s.upd.get()})
+	})
+	mux.HandleFunc("/api/update/install", requireJSON(s.updateInstall))
 	mux.HandleFunc("/api/setup", requireJSON(s.startSetup))
 	mux.HandleFunc("/api/show", requireJSON(s.show))
 	mux.HandleFunc("/api/quit", requireJSON(func(w http.ResponseWriter, r *http.Request) {
@@ -478,7 +581,20 @@ func (s *webServer) analyse(w http.ResponseWriter, r *http.Request) {
 	if req.Model != "" {
 		st.Model = req.Model
 	}
-	plan, err := newRunner(rt, cfg, s.paths, s.logger).Analyse(r.Context(), req.Path, st, func(job.Event) {})
+	s.mu.Lock()
+	s.look = analysisState{Running: true, Stage: string(job.StagePrepare)}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.look = analysisState{}
+		s.mu.Unlock()
+	}()
+	// r.Context ends when the page stops waiting (Stop): the engine ends with it.
+	plan, err := newRunner(rt, cfg, s.paths, s.logger).Analyse(r.Context(), req.Path, st, func(e job.Event) {
+		s.mu.Lock()
+		s.look = analysisState{Running: true, Track: e.Track, Tracks: e.Tracks, Stage: string(e.Stage)}
+		s.mu.Unlock()
+	})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -496,9 +612,11 @@ func (s *webServer) startSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setup = setupState{Running: true}
 	cfg, rt := s.cfg, s.rt
+	ctx, stop := context.WithCancel(context.Background())
+	s.setupStop = stop
 	s.mu.Unlock()
 	go func() {
-		ctx := context.Background()
+		defer stop()
 		err := func() error {
 			if _, _, err := rt.FFmpeg(ctx); err != nil {
 				return err
@@ -514,7 +632,10 @@ func (s *webServer) startSetup(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}()
 		s.mu.Lock()
-		s.setup = setupState{}
+		s.setup, s.setupStop = setupState{}, nil
+		if ctx.Err() != nil {
+			err = nil // stopped on the page: nothing to report
+		}
 		if err != nil {
 			s.setup.Error = toAPIError(err)
 			s.logger.Warn("setup failed", "err", err)
