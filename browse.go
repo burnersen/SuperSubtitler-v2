@@ -68,7 +68,7 @@ func browse(dir, outDir string) (browseList, error) {
 			dir = string(filepath.Separator)
 		}
 	}
-	dir = filepath.Clean(dir)
+	dir = cleanTypedPath(dir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return browseList{}, userError(err, "Cannot open the folder "+dir, "Check that it is there and that you may read it.")
@@ -107,4 +107,18 @@ func browse(dir, outDir string) (browseList, error) {
 	sort.Slice(l.Dirs, less(l.Dirs))
 	sort.Slice(l.Files, less(l.Files))
 	return l, nil
+}
+
+// cleanTypedPath tidies a path typed or pasted by the user: the quotes of
+// Windows' "Copy as path", spaces around it, and a bare drive "D:", which
+// Windows reads as the current folder of that drive, becomes "D:\".
+func cleanTypedPath(p string) string {
+	p = strings.TrimSpace(p)
+	if len(p) >= 2 && (p[0] == '"' && p[len(p)-1] == '"' || p[0] == '\'' && p[len(p)-1] == '\'') {
+		p = strings.TrimSpace(p[1 : len(p)-1])
+	}
+	if runtime.GOOS == "windows" && len(p) == 2 && p[1] == ':' {
+		p += `\`
+	}
+	return filepath.Clean(p)
 }

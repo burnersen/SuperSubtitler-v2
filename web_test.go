@@ -223,3 +223,25 @@ func TestBrowseShowsFoldersAndVideosOnly(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 }
+
+func TestWalkMediaFollowsLinkedFolders(t *testing.T) {
+	base := t.TempDir()
+	real := filepath.Join(base, "real", "Season 1")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "E01.MKV"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "Videos")
+	if err := os.Symlink(filepath.Join(base, "real"), link); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	if err := os.Symlink(link, filepath.Join(real, "loop")); err != nil {
+		t.Fatal(err)
+	}
+	got := walkMedia(link)
+	if len(got) != 1 || filepath.Base(got[0].Path) != "E01.MKV" {
+		t.Fatalf("%+v", got)
+	}
+}

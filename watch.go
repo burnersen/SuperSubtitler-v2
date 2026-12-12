@@ -13,10 +13,7 @@ package main
 
 import (
 	"context"
-	"io/fs"
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/burnersen/SuperSubtitler-v2/internal/job"
@@ -68,34 +65,18 @@ func (w *watcher) scan() {
 	now := w.now()
 	present := map[string]bool{}
 	var ready []string
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error { // ignore: the callback skips what it cannot read
-		if err != nil {
-			return nil // ignore: an unreadable subfolder is tried again next time
-		}
-		if d.IsDir() {
-			if p != dir && strings.HasPrefix(d.Name(), ".") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !job.Takes(p) {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil // ignore: gone in the meantime
-		}
+	for _, m := range walkMedia(dir) {
+		p, info := m.Path, m.Info
 		present[p] = true
 		s, ok := w.seen[p]
 		if !ok || s.size != info.Size() || !s.mod.Equal(info.ModTime()) {
 			w.seen[p] = watchSeen{size: info.Size(), mod: info.ModTime(), at: now}
-			return nil
+			continue
 		}
 		if now.Sub(s.at) >= watchQuiet && now.Sub(info.ModTime()) >= watchQuiet && !w.q.known(p) && !job.HasResults(p, outDir) {
 			ready = append(ready, p)
 		}
-		return nil
-	})
+	}
 	for p := range w.seen {
 		if !present[p] {
 			delete(w.seen, p)

@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -160,13 +159,9 @@ func collectFiles(args []string) (files, problems []string) {
 			continue
 		}
 		var inDir []string
-		_ = filepath.WalkDir(a, func(p string, d fs.DirEntry, err error) error { // ignore: the callback skips what it cannot read
-			if err == nil && !d.IsDir() && job.Takes(p) {
-				inDir = append(inDir, p)
-			}
-			return nil // ignore: an unreadable subfolder is skipped
-		})
-		sort.Strings(inDir)
+		for _, m := range walkMedia(a) {
+			inDir = append(inDir, m.Path)
+		}
 		for _, p := range inDir {
 			add(p)
 		}
