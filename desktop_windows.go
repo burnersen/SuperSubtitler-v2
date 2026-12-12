@@ -4,7 +4,10 @@
 
 package main
 
-import "os/exec"
+import (
+	"os/exec"
+	"syscall"
+)
 
 // openURL opens the web page in the standard browser.
 func openURL(url string) error {
@@ -18,3 +21,10 @@ func showInFolder(path string) error {
 
 // hasDesktop: Windows always has one.
 func hasDesktop() bool { return true }
+
+// detach lets a started program run on after this one ends, with a
+// console of its own (its messages and Ctrl+C).
+func detach(cmd *exec.Cmd) {
+	const createNewConsole = 0x00000010
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewConsole}
+}

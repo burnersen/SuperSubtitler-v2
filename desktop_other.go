@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"syscall"
 )
 
 func opener() string {
@@ -44,4 +45,9 @@ func showInFolder(path string) error {
 		dir = filepath.Dir(path)
 	}
 	return openURL(dir)
+}
+
+// detach lets a started program run on after this one ends.
+func detach(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
