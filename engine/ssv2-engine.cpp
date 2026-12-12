@@ -207,8 +207,8 @@ std::vector<std::pair<int, int>> speech(const Args & a, const std::vector<float>
         // centiseconds to samples
         int s0 = (int) (whisper_vad_segments_get_segment_t0(segs, i) * kRate / 100);
         int s1 = (int) (whisper_vad_segments_get_segment_t1(segs, i) * kRate / 100);
-        s0 = std::clamp(s0, 0, (int) pcm.size());
-        s1 = std::clamp(s1, s0, (int) pcm.size());
+        s0 = std::min(std::max(s0, 0), (int) pcm.size());
+        s1 = std::min(std::max(s1, s0), (int) pcm.size());
         if (s1 > s0) out.push_back({s0, s1});
     }
     whisper_vad_free_segments(segs);
@@ -221,7 +221,8 @@ std::vector<std::pair<int, int>> speech(const Args & a, const std::vector<float>
 std::vector<std::pair<int, int>> windows(const std::vector<std::pair<int, int>> & sp) {
     const int max_len = 30 * kRate;
     std::vector<std::pair<int, int>> out;
-    for (auto [s0, s1] : sp) {
+    for (const auto & piece : sp) {
+        const int s0 = piece.first, s1 = piece.second;
         for (int s = s0; s < s1; s += max_len) {
             int e = std::min(s1, s + max_len);
             if (!out.empty() && e - out.back().first <= max_len) {
@@ -305,12 +306,13 @@ int transcribe(const Args & a) {
         win = windows(sp);
     }
     double total = 0;
-    for (auto [s, e] : win) total += e - s;
+    for (const auto & w : win) total += w.second - w.first;
 
     std::string segs;
     bool first_seg = true;
     const char * found = nullptr;
-    for (auto [s, e] : win) {
+    for (const auto & w : win) {
+        const int s = w.first, e = w.second;
         if (e - s < kRate / 10) continue; // under 0.1 s: nothing to hear
         p.language = language.c_str();
         pr.part = (e - s) / total;
