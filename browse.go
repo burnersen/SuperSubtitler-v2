@@ -9,6 +9,8 @@ package main
 // are (a server used over remote desktop has its videos on its own disks).
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -50,7 +52,7 @@ func browseRoots() []browseEntry {
 		return roots
 	}
 	roots = append(roots, browseEntry{Name: "/", Path: "/"})
-	for _, d := range []string{"/mnt", "/media", "/srv"} {
+	for _, d := range []string{"/home", "/mnt", "/media", "/srv"} {
 		if entries, err := os.ReadDir(d); err == nil && len(entries) > 0 {
 			roots = append(roots, browseEntry{Name: d, Path: d})
 		}
@@ -71,7 +73,11 @@ func browse(dir, outDir string) (browseList, error) {
 	dir = cleanTypedPath(dir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return browseList{}, userError(err, "Cannot open the folder "+dir, "Check that it is there and that you may read it.")
+		hint := "Check that it is there and that you may read it."
+		if errors.Is(err, fs.ErrPermission) && runtime.GOOS != "windows" {
+			hint = "A drive of another program (CryptBridge-v2, rclone, sshfs) can only be read by the user who connected it, not even by root. Start SuperSubtitler-v2 as that user."
+		}
+		return browseList{}, userError(err, "Cannot open the folder "+dir, hint)
 	}
 	l := browseList{Path: dir, Dirs: []browseEntry{}, Files: []browseEntry{}, Roots: browseRoots()}
 	if parent := filepath.Dir(dir); parent != dir {
@@ -116,6 +122,11 @@ func cleanTypedPath(p string) string {
 	p = strings.TrimSpace(p)
 	if len(p) >= 2 && (p[0] == '"' && p[len(p)-1] == '"' || p[0] == '\'' && p[len(p)-1] == '\'') {
 		p = strings.TrimSpace(p[1 : len(p)-1])
+	}
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil {
+			p = filepath.Join(home, p[1:])
+		}
 	}
 	if runtime.GOOS == "windows" && len(p) == 2 && p[1] == ':' {
 		p += `\`

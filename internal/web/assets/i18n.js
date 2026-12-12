@@ -191,6 +191,8 @@ const I18N = (() => {
     "Choose video files (mkv, mp4, avi ...) or folders that hold them.": "Wähl Videodateien (mkv, mp4, avi ...) oder Ordner, in denen welche liegen.",
     "Working …": "Läuft …",
     "speech engine": "Sprach-Engine",
+    "Check that it is there and that you may read it.": "Prüf, ob es ihn gibt und ob du ihn lesen darfst.",
+    "A drive of another program (CryptBridge-v2, rclone, sshfs) can only be read by the user who connected it, not even by root. Start SuperSubtitler-v2 as that user.": "Ein Laufwerk eines anderen Programms (CryptBridge-v2, rclone, sshfs) kann nur der Benutzer lesen, der es verbunden hat, nicht mal root. Starte SuperSubtitler-v2 als dieser Benutzer.",
   };
   /* german end */
 

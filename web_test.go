@@ -245,3 +245,20 @@ func TestWalkMediaFollowsLinkedFolders(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestTypedPathsAreTidied(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	for in, want := range map[string]string{
+		`"` + home + `"`: home,
+		"  ~/Videos ":    filepath.Join(home, "Videos"),
+		"~":              home,
+		"/a/b/../c":      filepath.Clean("/a/c"),
+	} {
+		if got := cleanTypedPath(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
