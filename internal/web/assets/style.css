@@ -306,7 +306,7 @@ button.chip:hover { border-color: var(--navy); }
 .job-results { grid-column: 2 / 4; list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .job-results li { display: flex; gap: 8px; align-items: center; font-size: 13px; min-width: 0; }
 .job-results .file { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; min-width: 0; }
-.job .error-box, .job .ok-box { grid-column: 2 / 4; margin-top: 6px; }
+.job .error-box, .job .ok-box, .job .job-error { grid-column: 2 / 4; margin-top: 6px; }
 .badge.ok { background: var(--ok-soft); color: var(--ok); }
 .badge.bad { background: var(--danger-soft); color: var(--danger); }
 .badge.run { background: var(--amber-soft); color: var(--warn); }
@@ -314,7 +314,7 @@ button.chip:hover { border-color: var(--navy); }
 @media (max-width: 600px) {
   .job { grid-template-columns: 40px minmax(0, 1fr); }
   .job-buttons { grid-column: 1 / 3; justify-content: flex-start; }
-  .job .bar, .job-results, .job .error-box, .job .ok-box { grid-column: 1 / 3; }
+  .job .bar, .job-results, .job .error-box, .job .ok-box, .job .job-error { grid-column: 1 / 3; }
 }
 
 /* Dialogs: wide ones for the browser and the settings */
@@ -423,3 +423,7 @@ details.expert[open] summary { margin-bottom: 12px; }
 .chosen-list .entry { cursor: default; }
 .chosen-list .entry .size { max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
 .chosen-list .tag-x { font-size: 18px; padding: 0 6px; }
+.job-error { font-size: 13px; color: var(--muted); }
+.job-error .msg { margin: 0; color: var(--fg); }
+.job-error .msg::before { content: "⚠ "; color: var(--danger); }
+.job-error .hint { margin: 2px 0 0; font-size: 12px; }

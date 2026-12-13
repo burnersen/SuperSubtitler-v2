@@ -10,6 +10,7 @@ package job
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/burnersen/SuperSubtitler-v2/internal/engine"
 	"github.com/burnersen/SuperSubtitler-v2/internal/lang"
 	"github.com/burnersen/SuperSubtitler-v2/internal/media"
+	"github.com/burnersen/SuperSubtitler-v2/internal/proc"
 	"github.com/burnersen/SuperSubtitler-v2/internal/runtime"
 	"github.com/burnersen/SuperSubtitler-v2/internal/subtitle"
 	"github.com/burnersen/SuperSubtitler-v2/internal/userr"
@@ -447,13 +449,23 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 		}
 		emit(Event{Stage: StageTranscribe, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Lang: p.lang, Text: transcribeText(p.ordinal, p.lang)})
 		prompt := promptFor(s.Prompt, p.lang, s.Translate)
-		out, err := eng.Transcribe(ctx, raw, engine.Options{
+		opts := engine.Options{
 			Model: model, Language: p.lang, Translate: s.Translate, VADModel: vad,
 			VADThreshold: s.VADThreshold, VADPadMS: s.VADPadMS, Beam: s.Beam, Prompt: prompt, Other: s.Other,
 			DTW: engine.DTWPreset(model),
-		}, func(pc int) {
+		}
+		onProgress := func(pc int) {
 			emit(Event{Stage: StageTranscribe, Track: n + 1, Tracks: len(picks), Audio: p.ordinal + 1, Lang: p.lang, Percent: float64(pc), Text: transcribeText(p.ordinal, p.lang)})
-		})
+		}
+		out, err := eng.Transcribe(ctx, raw, opts, onProgress)
+		if errors.Is(err, proc.ErrSilent) && ctx.Err() == nil {
+			// Really stuck (no output and no processor time): once more,
+			// on the processor only (a graphics driver is the usual cause).
+			r.Log.Warn("the speech engine hung, once more on the processor only", "file", path, "track", p.ordinal+1)
+			cpu := *eng
+			cpu.NoGPU = true
+			out, err = cpu.Transcribe(ctx, raw, opts, onProgress)
+		}
 		_ = os.Remove(raw) // ignore: the work folder goes at the end anyway; this frees the space early
 		if err != nil {
 			return nil, err

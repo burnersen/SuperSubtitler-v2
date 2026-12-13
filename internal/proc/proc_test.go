@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,12 @@ func TestChildHelper(t *testing.T) {
 	case "silent":
 		fmt.Println("one line, then nothing")
 		time.Sleep(30 * time.Second)
+		os.Exit(0)
+	case "busy":
+		fmt.Println("one line, then quiet work")
+		for end := time.Now().Add(2500 * time.Millisecond); time.Now().Before(end); {
+		}
+		fmt.Println("done") // a race build lingers a moment before it ends
 		os.Exit(0)
 	case "waits-for-q":
 		fmt.Println("working")
@@ -86,6 +93,17 @@ func TestWatchdogStopsASilentChild(t *testing.T) {
 	}
 	if d := time.Since(start); d > 10*time.Second {
 		t.Fatalf("the watchdog took %s", d)
+	}
+}
+
+func TestWatchdogLetsAQuietWorkerWork(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		t.Skip("processor time is read on Linux and Windows only")
+	}
+	opt, prog, args := helper("busy")
+	opt.Silence = 1500 * time.Millisecond
+	if err := Run(context.Background(), opt, prog, args...); err != nil {
+		t.Fatalf("a child that works without output was stopped: %v", err)
 	}
 }
 

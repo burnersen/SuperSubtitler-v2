@@ -14,8 +14,11 @@ package proc
 //   - Windows: no console window pops up, and the child is in a job object,
 //     so it ends with this program, even after a crash;
 //   - with Idle the child runs at the lowest priority, so the PC stays usable;
-//   - a watchdog stops a child that gives no sign of life (no output) for
-//     Silence, so a batch goes on instead of hanging;
+//   - a watchdog stops a child that gives no sign of life for Silence, so
+//     a batch goes on instead of hanging. A sign of life is output, or
+//     processor time used (a child at the lowest priority next to a busy
+//     program works slowly and quietly, it does not hang); without output
+//     it is stopped after 6 x Silence whatever it does;
 //   - on a cancel or the watchdog it stops cleanly first (Stop, for FFmpeg
 //     a "q" on stdin), and only after Grace for good;
 //   - an exit code from 0xC0000000 up is Windows ending or refusing the
@@ -65,7 +68,7 @@ func Run(ctx context.Context, opt Options, program string, args ...string) error
 	// After the end, wait at most this long for the output pipes: a grandchild
 	// that keeps them open must not hold up the batch.
 	cmd.WaitDelay = 5 * time.Second
-	act := &childActivity{last: time.Now()}
+	act := &childActivity{last: time.Now(), checked: time.Now()}
 	cmd.Stdout = act.writer(opt.Stdout)
 	cmd.Stderr = act.writer(opt.Stderr)
 	var stdin io.WriteCloser
@@ -92,6 +95,9 @@ func Run(ctx context.Context, opt Options, program string, args ...string) error
 	}
 	ticker := time.NewTicker(tick)
 	defer ticker.Stop()
+	pid := cmd.Process.Pid
+	cpuMark, _ := childCPU(pid)
+	enough := min(time.Second, opt.Silence/20) // processor time in a Silence that counts as working
 	for {
 		select {
 		case err := <-done:
@@ -99,9 +105,15 @@ func Run(ctx context.Context, opt Options, program string, args ...string) error
 		case <-ctx.Done():
 			return childStop(cmd, stdin, opt, done, fmt.Errorf("%s stopped: %w", name, ctx.Err()))
 		case <-ticker.C:
-			if opt.Silence > 0 && act.silentFor() > opt.Silence {
-				return childStop(cmd, stdin, opt, done, fmt.Errorf("%s stopped after %s without output: %w", name, opt.Silence, ErrSilent))
+			if opt.Silence <= 0 || act.quietFor() <= opt.Silence {
+				continue
 			}
+			if cpu, ok := childCPU(pid); ok && cpu-cpuMark >= enough && act.silentFor() <= 6*opt.Silence {
+				cpuMark = cpu
+				act.working() // quiet, but it works: watched again for the next Silence
+				continue
+			}
+			return childStop(cmd, stdin, opt, done, fmt.Errorf("%s stopped after %s without a sign of life: %w", name, opt.Silence, ErrSilent))
 		}
 	}
 }
@@ -166,10 +178,12 @@ func ExplainExitCode(code int) string {
 	return fmt.Sprintf("Windows did not let it run: %s (status 0x%08X)", why, status)
 }
 
-// childActivity records when the child last wrote something.
+// childActivity records when the child last wrote something, and when
+// the watchdog last saw it work without output.
 type childActivity struct {
-	mu   sync.Mutex
-	last time.Time
+	mu      sync.Mutex
+	last    time.Time // output
+	checked time.Time // output or processor time
 }
 
 func (a *childActivity) writer(w io.Writer) io.Writer {
@@ -185,6 +199,19 @@ func (a *childActivity) silentFor() time.Duration {
 	return time.Since(a.last)
 }
 
+// quietFor is the time since the last sign of life.
+func (a *childActivity) quietFor() time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return time.Since(a.checked)
+}
+
+func (a *childActivity) working() {
+	a.mu.Lock()
+	a.checked = time.Now()
+	a.mu.Unlock()
+}
+
 type childActivityWriter struct {
 	a *childActivity
 	w io.Writer
@@ -193,6 +220,7 @@ type childActivityWriter struct {
 func (c childActivityWriter) Write(p []byte) (int, error) {
 	c.a.mu.Lock()
 	c.a.last = time.Now()
+	c.a.checked = c.a.last
 	c.a.mu.Unlock()
 	return c.w.Write(p)
 }

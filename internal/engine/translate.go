@@ -107,7 +107,7 @@ func (t *Translator) Translate(ctx context.Context, to string, texts []string, p
 			return nil, ctx.Err()
 		}
 		if errors.Is(err, proc.ErrSilent) {
-			return nil, userr.New(err, "The translator hung (no sign of life for 10 minutes)", "Try again; with setting gpu=off it runs on the processor only.")
+			return nil, userr.New(err, "The translator got stuck (no progress for 10 minutes)", "Start it again with Again. If it keeps happening, please send the log file.")
 		}
 		return nil, userr.New(fmt.Errorf("%w: %s", err, tail.String()), "The translator failed", "The log file has its last messages. Try again; with setting gpu=off it runs on the processor only.")
 	}

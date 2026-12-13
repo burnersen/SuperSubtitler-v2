@@ -6,6 +6,12 @@
 
 package proc
 
-import "os/exec"
+import (
+	"os/exec"
+	"time"
+)
 
 func childSysProc(*exec.Cmd) {}
+
+// childCPU is not read on this system: only output counts as a sign of life.
+func childCPU(int) (time.Duration, bool) { return 0, false }

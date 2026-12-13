@@ -88,7 +88,11 @@ const App = (() => {
         h("button", { type: "button", class: "link", text: T("Show"), onclick: () => showIn(f) })))));
     }
     if (j.notes && j.notes.length) li.append(h("div", { class: "ok-box", text: j.notes.map((n) => T(n)).join("\n") }));
-    if (j.error) li.append(UI.errorBox(j.error));
+    if (j.error) {
+      // Quiet: one line in the job, the hint below it, no red box.
+      li.append(h("div", { class: "job-error" }, h("p", { class: "msg", text: T(j.error.msg || "Something went wrong.") }),
+        j.error.hint ? h("p", { class: "hint", text: T(j.error.hint) }) : null));
+    }
     return li;
   }
 

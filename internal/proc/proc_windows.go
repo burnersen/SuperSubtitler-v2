@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -89,4 +90,20 @@ func childStarted(cmd *exec.Cmd, _ bool) {
 	}
 	defer syscall.CloseHandle(p)                 // ignore: closing a handle after use
 	chAssignToJob.Call(uintptr(job), uintptr(p)) // ignore: see above, the child runs either way
+}
+
+// childCPU is the processor time the child has used (kernel and user).
+func childCPU(pid int) (time.Duration, bool) {
+	const queryLimitedInformation = 0x1000
+	h, err := syscall.OpenProcess(queryLimitedInformation, false, uint32(pid))
+	if err != nil {
+		return 0, false
+	}
+	defer syscall.CloseHandle(h) // ignore: closing a handle after use
+	var created, exited, kernel, user syscall.Filetime
+	if err := syscall.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
+		return 0, false
+	}
+	ticks := func(f syscall.Filetime) int64 { return int64(f.HighDateTime)<<32 | int64(f.LowDateTime) }
+	return time.Duration(ticks(kernel)+ticks(user)) * 100, true // 100 ns units
 }

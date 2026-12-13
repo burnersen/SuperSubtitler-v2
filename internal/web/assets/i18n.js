@@ -407,11 +407,38 @@ const I18N = (() => {
     "Nothing was changed.": "Es wurde nichts geändert.",
     "The downloaded file is not the one of the release (checksum)": "Die geladene Datei ist nicht die der Version (Prüfsumme)",
     "Nothing was changed. Try again later.": "Es wurde nichts geändert. Versuch es später nochmal.",
+    "The speech engine got stuck (no progress for 20 minutes)": "Die Sprach-Engine kam nicht weiter (20 Minuten ohne Fortschritt)",
+    "The translator got stuck (no progress for 10 minutes)": "Der Übersetzer kam nicht weiter (10 Minuten ohne Fortschritt)",
+    "Start it again with Again. If it keeps happening, please send the log file.": "Mit „Nochmal machen“ neu starten. Passiert es öfter, schick bitte die Logdatei.",
+    "The speech engine failed": "Die Sprach-Engine hat abgebrochen",
+    "The translator failed": "Der Übersetzer hat abgebrochen",
+    "The log file has its last messages. Try again; with setting gpu=off it runs on the processor only.": "Die Logdatei hat die letzten Meldungen. Versuch es nochmal; mit der Einstellung gpu=off läuft es nur auf dem Prozessor.",
+    "The translator gave an incomplete answer": "Der Übersetzer hat unvollständig geantwortet",
+    "Try again. If it happens again, please report it.": "Versuch es nochmal. Passiert es wieder, melde es bitte.",
+    "Is it a video or audio file? Damaged or incomplete files cannot be read.": "Ist es eine Video- oder Tondatei? Beschädigte oder unvollständige Dateien lassen sich nicht lesen.",
+    "The file may be damaged. The log file has FFmpeg's message.": "Die Datei ist vielleicht beschädigt. Die Logdatei hat die Meldung von FFmpeg.",
+    "There is nothing to subtitle in it.": "Da gibt es nichts zu untertiteln.",
+    "Check the name and the folder.": "Prüf den Namen und den Ordner.",
+    "Check the free space and that the program may write there.": "Prüf den freien Platz und ob das Programm dort schreiben darf.",
+    "Check the free space.": "Prüf den freien Platz.",
+    "Close the file in any player and try again.": "Schließ die Datei in jedem Player und versuch es nochmal.",
+    "Please report it with the log file. The .srt files are finished.": "Melde es bitte mit der Logdatei. Die .srt-Dateien sind fertig.",
+    "Only subtitles made of text can be translated, not pictures (PGS, DVD).": "Nur Untertitel aus Text lassen sich übersetzen, keine Bilder (PGS, DVD).",
   };
   /* german end */
 
   // Beginnings of texts the program puts together (a name follows).
-  const DE_START = [["The update did not work: ", "Das Update hat nicht geklappt: "], ["speech model ", "Sprachmodell "], ["speech engine ", "Sprach-Engine "], ["translation model ", "Übersetzungsmodell "], ["translator ", "Übersetzer "]];
+  const DE_START = [["The update did not work: ", "Das Update hat nicht geklappt: "],
+    ["Cannot read the sound of track ", "Kann den Ton nicht lesen, Spur "], ["Cannot read subtitle track ", "Kann die Untertitelspur nicht lesen: "],
+    ["Cannot read the subtitles ", "Kann die Untertitel nicht lesen: "], ["Cannot read ", "Kann nicht lesen: "], ["Cannot write ", "Kann nicht schreiben: "],
+    ["Cannot save ", "Kann nicht speichern: "], ["Cannot download ", "Kann nicht laden: "], ["Cannot create the work folder ", "Kann den Arbeitsordner nicht anlegen: "],
+    ["Cannot create the folder ", "Kann den Ordner nicht anlegen: "], ["The new video ", "Das neue Video "], ["No subtitles found in ", "Keine Untertitel gefunden in "],
+    ["The subtitles (.srt) are finished anyway. FFmpeg says: ", "Die Untertitel (.srt) sind trotzdem fertig. FFmpeg sagt: "],
+    ["Check that the program may write to ", "Prüf, ob das Programm schreiben darf in "],
+    ["Check the free space and that the program may write to ", "Prüf den freien Platz und ob das Programm schreiben darf in "], ["speech model ", "Sprachmodell "], ["speech engine ", "Sprach-Engine "], ["translation model ", "Übersetzungsmodell "], ["translator ", "Übersetzer "]];
+
+  // Ends of such texts (a name comes first).
+  const DE_END = [[" has no sound", " hat keinen Ton"], [" is incomplete", " ist unvollständig"]];
 
   const TABLES = { de: DE };
   let current = LANGS.includes(document.documentElement.lang) ? document.documentElement.lang : "en";
@@ -422,6 +449,8 @@ const I18N = (() => {
     if (!out && current === "de" && typeof text === "string") {
       const s = DE_START.find(([en]) => text.startsWith(en));
       out = s ? s[1] + text.slice(s[0].length) : text;
+      const e = DE_END.find(([en]) => out.endsWith(en));
+      if (e) out = out.slice(0, -e[0].length) + e[1];
     }
     out = out || text;
     if (args) out = out.replace(/\{(\w+)\}/g, (m, k) => (k in args ? String(args[k]) : m));
