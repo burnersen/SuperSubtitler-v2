@@ -18,7 +18,7 @@ package proc
 //     a batch goes on instead of hanging. A sign of life is output, or
 //     processor time used (a child at the lowest priority next to a busy
 //     program works slowly and quietly, it does not hang); without output
-//     it is stopped after 6 x Silence whatever it does;
+//     it is stopped after 3 x Silence whatever it does;
 //   - on a cancel or the watchdog it stops cleanly first (Stop, for FFmpeg
 //     a "q" on stdin), and only after Grace for good;
 //   - an exit code from 0xC0000000 up is Windows ending or refusing the
@@ -108,12 +108,19 @@ func Run(ctx context.Context, opt Options, program string, args ...string) error
 			if opt.Silence <= 0 || act.quietFor() <= opt.Silence {
 				continue
 			}
-			if cpu, ok := childCPU(pid); ok && cpu-cpuMark >= enough && act.silentFor() <= 6*opt.Silence {
+			if cpu, ok := childCPU(pid); ok && cpu-cpuMark >= enough && act.silentFor() <= 3*opt.Silence {
 				cpuMark = cpu
 				act.working() // quiet, but it works: watched again for the next Silence
 				continue
 			}
-			return childStop(cmd, stdin, opt, done, fmt.Errorf("%s stopped after %s without a sign of life: %w", name, opt.Silence, ErrSilent))
+			cpu, ok := childCPU(pid)
+			why := "no output and no processor time"
+			if ok && cpu-cpuMark >= enough {
+				why = fmt.Sprintf("no output for %s although it used the processor (a loop?)", act.silentFor().Round(time.Second))
+			} else if !ok {
+				why = "no output (processor time unknown here)"
+			}
+			return childStop(cmd, stdin, opt, done, fmt.Errorf("%s stopped after %s: %s: %w", name, opt.Silence, why, ErrSilent))
 		}
 	}
 }

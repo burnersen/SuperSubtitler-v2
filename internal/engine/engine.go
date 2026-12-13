@@ -285,7 +285,7 @@ func (e *Engine) run(ctx context.Context, progress func(int), args ...string) ([
 		}
 		msg := tail.String()
 		if errors.Is(err, proc.ErrSilent) {
-			return nil, userr.New(err, "The speech engine got stuck (no progress for 20 minutes)", "Start it again with Again. If it keeps happening, please send the log file.")
+			return nil, userr.New(fmt.Errorf("%w; its last messages: %s", err, msg), "The speech engine got stuck (no progress for 20 minutes)", "Start it again with Again. If it keeps happening, please send the log file.")
 		}
 		return nil, userr.New(fmt.Errorf("%w: %s", err, msg), "The speech engine failed", "The log file has its last messages. Try again; with setting gpu=off it runs on the processor only.")
 	}

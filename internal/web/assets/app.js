@@ -91,9 +91,31 @@ const App = (() => {
     if (j.error) {
       // Quiet: one line in the job, the hint below it, no red box.
       li.append(h("div", { class: "job-error" }, h("p", { class: "msg", text: T(j.error.msg || "Something went wrong.") }),
-        j.error.hint ? h("p", { class: "hint", text: T(j.error.hint) }) : null));
+        j.error.hint ? h("p", { class: "hint", text: T(j.error.hint) }) : null,
+        h("p", { class: "report-links" },
+          h("button", { type: "button", class: "link", text: T("Copy the error report"), onclick: () => report(j.id, false) }), " · ",
+          h("button", { type: "button", class: "link", text: T("Save it as a file"), onclick: () => report(j.id, true) }))));
     }
     return li;
+  }
+
+  // report copies the error report (version, settings, the video, the end
+  // of the log file) to the clipboard, or saves it as a file, to send on.
+  async function report(id, asFile) {
+    let text;
+    try {
+      const r = await fetch("/api/report" + (id ? "?id=" + id : ""), { credentials: "same-origin" });
+      if (!r.ok) throw new Error(String(r.status));
+      text = await r.text();
+    } catch (err) { toast(T("The error report could not be made."), true); return; }
+    if (!asFile) {
+      try { await navigator.clipboard.writeText(text); toast(T("Error report copied. Paste it into the chat.")); return; } catch (err) { /* no clipboard here: saved as a file instead */ }
+    }
+    const a = h("a", { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: "supersubtitler-v2-report.txt" });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    toast(T("Error report saved (supersubtitler-v2-report.txt in your downloads)."));
   }
 
   // A short sound when a video is done (two tones up) or failed (two
@@ -236,6 +258,7 @@ const App = (() => {
     el("btn-setup-stop").addEventListener("click", () => (setupStopping = true) && post("/api/setup/cancel").then(refresh).catch((err) => toast(T(err.msg), true)));
     el("btn-update").addEventListener("click", () => Update.open(info));
     el("btn-link").addEventListener("click", showLink);
+    el("btn-report").addEventListener("click", () => report(0, false));
     Update.check();
     el("btn-setup").addEventListener("click", () => post("/api/setup").then(refresh).catch((err) => toast(T(err.msg), true)));
     el("btn-quit").addEventListener("click", async () => {

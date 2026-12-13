@@ -810,7 +810,12 @@ type logWriter struct{ l *slog.Logger }
 
 func (w logWriter) Write(p []byte) (int, error) {
 	if w.l != nil {
-		w.l.Debug("engine", "line", strings.TrimRight(string(p), "\n"))
+		line := strings.TrimRight(string(p), "\n")
+		if strings.HasPrefix(line, "ssv2-engine:") {
+			w.l.Info("engine", "line", line) // its own few messages: what it decided, for a report
+		} else {
+			w.l.Debug("engine", "line", line)
+		}
 	}
 	return len(p), nil
 }

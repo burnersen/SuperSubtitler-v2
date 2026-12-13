@@ -427,3 +427,4 @@ details.expert[open] summary { margin-bottom: 12px; }
 .job-error .msg { margin: 0; color: var(--fg); }
 .job-error .msg::before { content: "⚠ "; color: var(--danger); }
 .job-error .hint { margin: 2px 0 0; font-size: 12px; }
+.job-error .report-links { margin: 4px 0 0; font-size: 12px; }
