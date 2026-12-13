@@ -26,6 +26,7 @@
 #include "ggml-backend.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cmath>
 #include <cstdlib>
@@ -180,6 +181,19 @@ struct Progress {
     double done = 0, part = 1; // share of the whole audio before and in this window
     int last = -1;
 };
+
+// alive says "still working" during steps that report no progress (the
+// language checks): the program stops an engine that stays silent too long.
+// At most every 10 s, as the progress the program already has.
+Progress * g_progress = nullptr;
+void alive() {
+    static auto last = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last < std::chrono::seconds(10)) return;
+    last = now;
+    std::fprintf(stderr, "progress %d\n", g_progress ? std::max(0, std::min(g_progress->last, 100)) : 0);
+    std::fflush(stderr);
+}
 
 void on_progress(whisper_context *, whisper_state *, int progress, void * user) {
     auto * pr = (Progress *) user;
@@ -435,6 +449,7 @@ std::vector<Run> foreign(whisper_context * ctx, const std::vector<float> & buf, 
 
     std::vector<float> probs(whisper_lang_max_id() + 1);
     for (auto & sp : spans) {
+        alive();
         const int b0 = (int) clamp64((sp.t0 - offset) * kRate / 1000, 0, (int64_t) buf.size());
         const int b1 = (int) clamp64((sp.t1 - offset) * kRate / 1000, 0, (int64_t) buf.size());
         if (b1 - b0 < kRate) continue;
@@ -477,6 +492,8 @@ std::vector<Seg> rehear(whisper_context * ctx, const whisper_full_params & p, co
         std::fprintf(stderr, "ssv2-engine: %s from %.1f s to %.1f s, written down in it\n", lang, t0 / 1000.0, t1 / 1000.0);
         whisper_full_params po = p;
         po.language = lang;
+        // The bar stays where it is (the piece was counted already); only a sign of life.
+        po.progress_callback = [](whisper_context *, whisper_state *, int, void *) { alive(); };
         std::vector<float> part(kLeadIn, 0.0f);
         part.insert(part.end(), buf.begin() + b0, buf.begin() + b1);
         if (whisper_full(ctx, po, part.data(), (int) part.size()) != 0) fail("the transcription failed", 6);
@@ -508,6 +525,7 @@ int transcribe(const Args & a) {
     if (!a.prompt.empty()) p.initial_prompt = a.prompt.c_str();
     p.progress_callback = on_progress;
     p.progress_callback_user_data = &pr;
+    g_progress = &pr;
 
     std::vector<std::pair<int, int>> sp, win;
     if (a.vad_model.empty()) {
@@ -556,6 +574,7 @@ int transcribe(const Args & a) {
             std::vector<Run> runs;
             std::vector<float> probs(whisper_lang_max_id() + 1);
             for (int c = kLeadIn; c < (int) buf.size(); c += 30 * kRate) {
+                alive();
                 const int n = std::min((int) buf.size() - c, 30 * kRate);
                 if (n < 2 * kRate) break;
                 if (whisper_pcm_to_mel(ctx, buf.data() + c, n, a.threads) != 0) continue;
