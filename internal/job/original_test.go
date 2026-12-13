@@ -5,6 +5,7 @@
 package job
 
 import (
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -38,5 +39,29 @@ func TestTheOriginalTrackHasEveryPartAsHeard(t *testing.T) {
 	}
 	if got := originalLangs("de", heard); got != "German, English" {
 		t.Fatalf("title: %s", got)
+	}
+}
+
+func TestNoiseInAnotherLanguageIsDropped(t *testing.T) {
+	seg := func(t0 int64, lang string, p float64, text string) engine.Segment {
+		s := engine.Segment{T0: t0, T1: t0 + 2000, Lang: lang}
+		for _, w := range strings.Fields(text) {
+			s.Tokens = append(s.Tokens, engine.Token{P: p, Bytes: []byte(" " + w)})
+		}
+		return s
+	}
+	r := &Runner{Log: slog.New(slog.DiscardHandler)}
+	got := r.dropForeignNoise([]engine.Segment{
+		seg(0, "", 0.9, "Hello there."),
+		seg(10000, "fr", 0.5, "Oh oui, oui, oui."),                                                      // moaning taken for French
+		seg(30000, "de", 0.8, "Der Sommer ist vorbei"), seg(32500, "de", 0.8, "und alle Rosen fallen."), // a song
+		seg(60000, "tr", 0.4, "Evet evet bir iki üç dört"), // unsure: noise
+	}, "film.mp4")
+	var langs []string
+	for _, s := range got {
+		langs = append(langs, s.Lang+":"+strings.TrimSpace(string(s.Tokens[0].Bytes)))
+	}
+	if strings.Join(langs, " ") != ":Hello de:Der de:und" {
+		t.Fatalf("kept %v", langs)
 	}
 }

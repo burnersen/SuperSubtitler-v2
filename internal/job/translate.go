@@ -13,6 +13,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/burnersen/SuperSubtitler-v2/internal/engine"
 	"github.com/burnersen/SuperSubtitler-v2/internal/lang"
@@ -176,4 +177,64 @@ func originalLangs(own string, heard map[string][]subtitle.Cue) string {
 		}
 	}
 	return strings.Join(names, ", ")
+}
+
+// dropForeignNoise drops parts the engine heard "in another language"
+// that are not speech in it: moaning, laughing or music taken for French
+// or Turkish in an English film. A run of such parts (pieces of one
+// language less than 5 s apart) counts only with real sentences in it:
+// at least 5 different words the model is fairly sure of, or 3 it is very
+// sure of. Otherwise it goes: its text was noise in either language.
+func (r *Runner) dropForeignNoise(segs []engine.Segment, path string) []engine.Segment {
+	drop := make([]bool, len(segs))
+	for i := 0; i < len(segs); {
+		if segs[i].Lang == "" {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(segs) && segs[j].Lang == segs[i].Lang && segs[j].T0-segs[j-1].T1 < 5000 {
+			j++
+		}
+		if words, sure := foreignWords(segs[i:j]); !(words >= 5 && sure >= 0.6 || words >= 3 && sure >= 0.85) {
+			r.Log.Info("other language dropped as noise", "file", path, "lang", segs[i].Lang, "from_s", segs[i].T0/1000, "to_s", segs[j-1].T1/1000, "words", words, "sure", fmt.Sprintf("%.2f", sure))
+			for k := i; k < j; k++ {
+				drop[k] = true
+			}
+		}
+		i = j
+	}
+	var kept []engine.Segment
+	for i, sg := range segs {
+		if !drop[i] {
+			kept = append(kept, sg)
+		}
+	}
+	return kept
+}
+
+// foreignWords counts the different words of segs (letters only, any
+// case) and the model's mean certainty over their tokens.
+func foreignWords(segs []engine.Segment) (words int, sure float64) {
+	seen := map[string]bool{}
+	var sum float64
+	n := 0
+	for _, sg := range segs {
+		var text strings.Builder
+		for _, t := range sg.Tokens {
+			if len(t.Bytes) == 0 || t.Bytes[0] == '[' {
+				continue
+			}
+			text.Write(t.Bytes)
+			sum += t.P
+			n++
+		}
+		for _, w := range strings.FieldsFunc(strings.ToLower(text.String()), func(c rune) bool { return !unicode.IsLetter(c) }) {
+			seen[w] = true
+		}
+	}
+	if n == 0 {
+		return 0, 0
+	}
+	return len(seen), sum / float64(n)
 }

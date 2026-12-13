@@ -471,6 +471,9 @@ func (r *Runner) Run(ctx context.Context, path string, s Settings, emit func(Eve
 			return nil, err
 		}
 		out.Segments = dropPromptEcho(out.Segments, prompt)
+		if s.Other {
+			out.Segments = r.dropForeignNoise(out.Segments, path)
+		}
 		outLang := p.lang
 		if outLang == "" {
 			outLang = out.Language
