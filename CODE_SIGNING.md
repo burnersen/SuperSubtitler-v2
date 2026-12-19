@@ -58,7 +58,7 @@ Results go into new files next to the video (or into the folder you choose); you
   `Get-FileHash SuperSubtitler-v2.exe` and compare.
 - **Signature** (once active): right-click `SuperSubtitler-v2.exe` > *Properties* >
   *Digital Signatures*. A signed release shows *SignPath Foundation*.
-- **Build it yourself:** see [Building it yourself](README.md#-building-it-yourself).
+- **Build it yourself:** see [Building it yourself](MANUAL.md#-building-it-yourself).
 
 ## Reporting a problem
 
