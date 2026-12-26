@@ -10,6 +10,11 @@
 #
 #   Actions > Mirror > Run workflow
 #
+# First the pinned FFmpeg is tested on every kind of computer (kit 06, T5):
+# the program itself installs it, makes subtitles for a real film with
+# sound, and writes them into an MKV and an MP4. This part also runs on every push
+# that changes the pinned files, without touching the mirror.
+#
 # Every file is loaded from its original address (the last of its urls),
 # checked against the pinned size and SHA-256, and only then uploaded. The
 # mirror is a pre-release that never becomes "latest". Running it again
@@ -18,16 +23,74 @@ name: Mirror
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'internal/runtime/runtime.json'
+      - '.github/workflows/mirror.yml'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: mirror
+  group: mirror-${{ github.event_name }}-${{ github.ref }}
 
 jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      SUPERSUBTITLER_V2_HOME: ${{ github.workspace }}/home
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: the program installs the pinned files and hears a sound file
+        run: |
+          set -euo pipefail
+          go build -trimpath -o ssv2.exe .
+          mkdir films
+          cp testdata/quality/film.flac films/sound.flac
+          ./ssv2.exe -nowait -cpu -model fast -lang en -to none films/sound.flac
+          grep -qi "partner" films/sound*.srt
+          bin=$(dirname "$(find home/data/runtime/ffmpeg -name 'ffprobe*' | head -1)")
+          "$bin/ffmpeg" -hide_banner -version | head -1 | tee version.txt
+          grep -qF "$(jq -r .ffmpeg.version internal/runtime/runtime.json)" version.txt
+          echo "$PWD/$bin" >> "$GITHUB_PATH"
+          echo "BIN=$bin" >> "$GITHUB_ENV"
+      - name: subtitles into an MKV and an MP4
+        run: |
+          set -euo pipefail
+          "$BIN/ffmpeg" -v error -y -f lavfi -i testsrc2=size=640x360:rate=25 -i testdata/quality/film.flac -t 40 \
+            -c:v libx264 -preset veryfast -c:a aac films/film.mp4
+          for kind in mkv mp4; do
+            ./ssv2.exe -nowait -cpu -model fast -lang en -to none -force "-$kind" -out "out-$kind" films/film.mp4
+            grep -qi "partner" "out-$kind"/*.srt
+            video=$(find "out-$kind" -name "*.$kind" | head -1)
+            "$BIN/ffprobe" -v error -show_entries stream=codec_type -of csv=p=0 "$video" | tr -d '\r' | sort -u | tee streams.txt
+            [ "$(tr '\n' ' ' < streams.txt)" = "audio subtitle video " ]
+            "$BIN/ffmpeg" -v error -xerror -i "$video" -f null -
+          done
+      # The tests of internal/media take the FFmpeg on the PATH.
+      - name: the FFmpeg tests of the program
+        run: |
+          go test -count=1 -v ./internal/media | tee media.txt
+          ! grep -q -- "--- SKIP" media.txt
+
   mirror:
+    needs: test
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - name: load, check and mirror
