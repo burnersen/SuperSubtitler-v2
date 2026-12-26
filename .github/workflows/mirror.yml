@@ -64,7 +64,8 @@ jobs:
           bin=$(dirname "$(find home/data/runtime/ffmpeg -name 'ffprobe*' | head -1)")
           "$bin/ffmpeg" -hide_banner -version | head -1 | tee version.txt
           grep -qF "$(jq -r .ffmpeg.version internal/runtime/runtime.json)" version.txt
-          echo "$PWD/$bin" >> "$GITHUB_PATH"
+          # Git Bash says /d/a/..., Windows needs D:\a\...
+          if command -v cygpath >/dev/null; then cygpath -w "$PWD/$bin"; else echo "$PWD/$bin"; fi >> "$GITHUB_PATH"
           echo "BIN=$bin" >> "$GITHUB_ENV"
       - name: subtitles into an MKV and an MP4
         run: |
